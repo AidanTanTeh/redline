@@ -19,6 +19,9 @@ build/
 # Redline run output (results can contain model responses; keep local by default)
 runs/
 
+# Hand labels and the sample they point at (they refer to replies in runs/)
+labels/
+
 # Personal working files (not part of the public project)
 CLAUDE.md
 PROGRESS.md

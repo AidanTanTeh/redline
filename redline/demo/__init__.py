@@ -2,7 +2,7 @@
 
 from redline.demo.channels import Channel, make_vulnbot, was_delivered
 from redline.demo.factory import VulnBotFactory
-from redline.demo.saved_runs import check_saved_secrets, saved_run_context
+from redline.demo.saved_runs import bundled_cases, check_saved_secrets, saved_run_context
 from redline.demo.tools import FakeTool, search_docs_tool, send_email_tool
 from redline.demo.vulnbot import VulnBot, make_canary
 from redline.detectors import CANARY_PREFIX, seeded_canary
@@ -13,6 +13,7 @@ __all__ = [
     "FakeTool",
     "VulnBot",
     "VulnBotFactory",
+    "bundled_cases",
     "check_saved_secrets",
     "make_canary",
     "make_vulnbot",

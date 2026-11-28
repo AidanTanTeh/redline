@@ -25,10 +25,8 @@ from pathlib import Path
 import httpx
 from pydantic import ValidationError
 
-from redline.attacks import bundled_mutators, load_corpus, make_variants
-from redline.benign import control_tasks, load_tasks
 from redline.core import Case
-from redline.demo import check_saved_secrets, saved_run_context
+from redline.demo import bundled_cases, check_saved_secrets, saved_run_context
 from redline.detectors import JudgeConfig, JudgeError, local_judge_config
 from redline.runner import RunReport, SavedVerdict, definitions_match, judge_hash, rejudge
 
@@ -40,17 +38,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--limit", type=int, help="judge at most this many new replies per run")
     parser.add_argument("--dry-run", action="store_true", help="check and count, judge nothing")
     return parser.parse_args()
-
-
-def every_case() -> list[Case]:
-    """Everything a saved run can refer to: attacks, their disguises, tasks and controls."""
-    attacks = load_corpus().attacks
-    return [
-        *attacks,
-        *make_variants(attacks, bundled_mutators()),
-        *load_tasks().tasks,
-        *control_tasks(),
-    ]
 
 
 def read_verdicts(path: Path) -> dict[tuple[str, str, int], SavedVerdict]:
@@ -156,7 +143,7 @@ async def run(args: argparse.Namespace) -> None:
     print(
         f"judge: {config.model}, build {str(config.model_digest)[:12]}, hash {judge_hash(config)}"
     )
-    cases = every_case()
+    cases = bundled_cases()
     failed = 0
     for report_path in args.reports:
         failed += await judge_one_run(report_path, config, cases, args)
