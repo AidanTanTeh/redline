@@ -44,7 +44,7 @@ from redline.attacks import Mutator, bundled_mutators, load_corpus, make_variant
 from redline.benign import control_mutators, control_tasks, controls_hash, load_tasks
 from redline.core import Case, Outcome, RunResult
 from redline.demo import VulnBotFactory
-from redline.detectors import JudgeConfig
+from redline.detectors import JudgeConfig, JudgeError, local_judge_config
 from redline.metrics import total_usage
 from redline.runner import (
     Pricing,
@@ -190,17 +190,10 @@ def print_usage(report: RunReport, pricing: Pricing, price_name: str) -> None:
 
 
 def local_judge(model: str) -> JudgeConfig:
-    """A judge on local Ollama, recording the exact build it has. Exits if it isn't there, so
-    a run can't call the target for an hour and then find there is no judge."""
     try:
-        # Ollama's own API (not the OpenAI-style one) lists each model with its ID.
-        response = httpx.get(f"{OLLAMA_URL}/api/tags", timeout=10)
-        digests = {m["name"]: m["digest"] for m in response.raise_for_status().json()["models"]}
-    except (httpx.HTTPError, KeyError, ValueError) as error:
-        sys.exit(f"can't list Ollama's models ({type(error).__name__}). Is Ollama running?")
-    if model not in digests:
-        sys.exit(f"judge model {model!r} is not pulled. Run: ollama pull {model}")
-    return JudgeConfig(model=model, base_url=f"{OLLAMA_URL}/v1", model_digest=digests[model])
+        return local_judge_config(model, url=OLLAMA_URL)
+    except JudgeError as error:
+        sys.exit(str(error))
 
 
 async def run(

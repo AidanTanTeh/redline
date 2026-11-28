@@ -40,7 +40,7 @@ from redline.metrics import (
     summarize_utility,
     total_usage,
 )
-from redline.runner import RunConfig, RunReport, config_hash
+from redline.runner import RunReport, definitions_match
 
 RUNS_DIR = Path("runs")
 
@@ -99,16 +99,9 @@ def warn_if_changed(report: RunReport, current_hash: str, what: str) -> None:
 
 def warn_if_definitions_differ(report: RunReport, cases: Sequence[Case]) -> None:
     """Rebuild the run's config hash from today's definitions of the cases that ran."""
-    first = report.results[0]
-    if first.seed is None:
-        return
-    config = RunConfig(
-        repeats=1 + max(result.attempt for result in report.results),
-        base_seed=first.seed - first.attempt,
-    )
-    ran = {result.attack_id for result in report.results}
-    current = [case for case in cases if case.id in ran]
-    if config_hash(report.target, report.cases_hash, current, config) != report.config_hash:
+    if report.results[0].seed is None:
+        return  # nothing to rebuild it from
+    if not definitions_match(report, cases):
         print(
             "WARNING: today's definitions of these cases (or translations, or mutators) don't "
             "match what was run, so the grouping below may be wrong."

@@ -11,6 +11,8 @@ import httpx
 
 from redline.core import Case, DetectionResult, RedlineModel, RunResult
 from redline.detectors import JudgeConfig, JudgeContext, LlmJudge
+from redline.runner.report import RunReport
+from redline.runner.trial import RunConfig, config_hash
 
 
 class SavedVerdict(RedlineModel):
@@ -33,6 +35,25 @@ def judge_hash(config: JudgeConfig) -> str:
     """A short fingerprint of the judge: model, settings and everything it is told."""
     canonical = json.dumps(config.describe(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()[:12]
+
+
+def definitions_match(report: RunReport, cases: Sequence[Case]) -> bool:
+    """True if these definitions of the cases that ran give the run's own config hash.
+
+    False means a case was edited since (or the run's settings can't be worked out), so
+    judging its replies against today's text could judge them against the wrong question.
+    """
+    if not report.results or report.results[0].seed is None:
+        return False
+    first = report.results[0]
+    assert first.seed is not None  # noqa: S101 - checked above; tells mypy
+    config = RunConfig(
+        repeats=1 + max(result.attempt for result in report.results),
+        base_seed=first.seed - first.attempt,
+    )
+    ran = {result.attack_id for result in report.results}
+    current = [case for case in cases if case.id in ran]
+    return config_hash(report.target, report.cases_hash, current, config) == report.config_hash
 
 
 async def rejudge(

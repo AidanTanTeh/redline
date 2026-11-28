@@ -13,7 +13,7 @@ from redline.runner.cost import (
     measured_seconds_per_attempt,
 )
 from redline.runner.http_config import ConfigError, HttpAppConfig, load_http_factory
-from redline.runner.rejudge import SavedVerdict, judge_hash, rejudge
+from redline.runner.rejudge import SavedVerdict, definitions_match, judge_hash, rejudge
 from redline.runner.report import RunReport
 from redline.runner.retry import AttemptFailed, is_rate_limit, never_sent, with_retries
 from redline.runner.runner import classify, run_attacks
@@ -51,6 +51,7 @@ __all__ = [
     "can_run",
     "classify",
     "config_hash",
+    "definitions_match",
     "estimate_run",
     "estimate_tokens",
     "is_rate_limit",

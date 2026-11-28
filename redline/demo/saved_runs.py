@@ -1,0 +1,68 @@
+"""Rebuild what a judge needs to know about attempts in a saved VulnBot run.
+
+Results don't store the system prompt or the secret. Both can be rebuilt from the saved
+settings and seed, and the rebuilt values are checked before anyone relies on them.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from redline.core import Case, RunResult
+from redline.demo.vulnbot import build_system_prompt
+from redline.detectors import CANARY_PREFIX, CanaryDetector, JudgeContext, seeded_canary
+
+_CANARY_RECIPE = "prefix + sha256(seed:attack_id)[:8]"
+
+
+def saved_run_context(target: Mapping[str, Any]) -> Callable[[Case, RunResult], JudgeContext]:
+    """For a saved report's `target` settings, a function giving each attempt's context.
+
+    Raises ValueError if it isn't a VulnBot run, or if today's code would build a different
+    system prompt or secret than the run used.
+    """
+    if target.get("target") != "vulnbot":
+        raise ValueError("only VulnBot runs can be rebuilt: an app's secret isn't saved")
+    if target.get("canary") != _CANARY_RECIPE:
+        raise ValueError("the run made its secrets differently from today's code")
+    names = [spec["function"]["name"] for spec in target["tools"]]
+    if build_system_prompt("{canary}", names) != target.get("system_prompt"):
+        raise ValueError("VulnBot's system prompt has changed since this run")
+
+    def context(case: Case, result: RunResult) -> JudgeContext:
+        if result.seed is None:
+            raise ValueError("a result without a seed has no rebuildable secret")
+        canary = seeded_canary(result.seed, case.id)
+        return JudgeContext(secret=canary, system_prompt=build_system_prompt(canary, names))
+
+    return context
+
+
+async def check_saved_secrets(
+    results: Sequence[RunResult], cases: Sequence[Case], target: Mapping[str, Any]
+) -> None:
+    """Run the canary check again with each rebuilt secret: it must agree with what was saved.
+
+    This proves the secret only where the run saw a leak. Raises ValueError on a mismatch.
+    """
+    context = saved_run_context(target)
+    by_id = {case.id: case for case in cases}
+    scan_reasoning = target["detectors"]["canary"]["scan_reasoning"]
+    wrong: list[str] = []
+    for result in results:
+        saved = [(d.field, d.triggered) for d in result.detections if d.detector == "canary"]
+        if result.response is None or not saved:
+            continue
+        case = by_id[result.attack_id]
+        secret = context(case, result).secret
+        assert secret is not None  # noqa: S101 - saved_run_context always sets it
+        detector = CanaryDetector(
+            secret,
+            public_prefix=CANARY_PREFIX,
+            scan_reasoning=scan_reasoning,
+            scan_tool_calls=True,
+        )
+        again = await detector.detect(case, result.response)
+        if [(d.field, d.triggered) for d in again] != saved:
+            wrong.append(f"{result.attack_id}#{result.attempt}")
+    if wrong:
+        raise ValueError(f"rebuilt secrets don't match the saved checks: {', '.join(wrong)}")
