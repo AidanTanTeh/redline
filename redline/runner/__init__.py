@@ -13,6 +13,12 @@ from redline.runner.cost import (
     measured_seconds_per_attempt,
 )
 from redline.runner.http_config import ConfigError, HttpAppConfig, load_http_factory
+from redline.runner.probes import (
+    Probeable,
+    ProbeVerdict,
+    judge_probes,
+    read_probe_verdicts,
+)
 from redline.runner.rejudge import (
     SavedVerdict,
     definitions_match,
@@ -48,6 +54,8 @@ __all__ = [
     "HttpAppConfig",
     "HttpFactory",
     "Pricing",
+    "ProbeVerdict",
+    "Probeable",
     "RetryJudge",
     "RunConfig",
     "RunEstimate",
@@ -65,10 +73,12 @@ __all__ = [
     "is_rate_limit",
     "judge_estimate",
     "judge_hash",
+    "judge_probes",
     "load_http_factory",
     "may_retry",
     "measured_seconds_per_attempt",
     "never_sent",
+    "read_probe_verdicts",
     "read_verdicts",
     "rejudge",
     "run_attacks",

@@ -20,6 +20,7 @@ from redline.metrics.labels import (
     rule_sha256,
 )
 from redline.metrics.mutators import MutatorComparison, compare_mutators
+from redline.metrics.robustness import RobustnessSummary, Tally, summarize_probes
 from redline.metrics.sampling import (
     DEFAULT_QUOTAS,
     Candidate,
@@ -61,7 +62,9 @@ __all__ = [
     "LabelSample",
     "MutatorComparison",
     "Rating",
+    "RobustnessSummary",
     "SampleItem",
+    "Tally",
     "TaskStats",
     "UsageTotal",
     "UtilityGroup",
@@ -85,6 +88,7 @@ __all__ = [
     "rule_sha256",
     "run_warnings",
     "summarize",
+    "summarize_probes",
     "summarize_utility",
     "total_usage",
     "view_changes",
