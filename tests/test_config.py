@@ -8,6 +8,7 @@ from redline.config import HttpApp, RedlineConfig, VulnBotApp, load_config
 from redline.core.yaml_files import ConfigError
 from redline.demo import VulnBotFactory
 from redline.runner import HttpFactory, Pricing, RunConfig, config_hash
+from redline.session import prepare_run, refusal
 from redline.suite import select_cases
 from tests.demo.test_baseline_hashes import ATTACK_IDS, CONFIG, CORPUS_HASH, pick
 
@@ -50,6 +51,18 @@ def test_a_default_vulnbot_config_matches_the_saved_baseline(
 
     attacks = pick(load_corpus().attacks, ATTACK_IDS)
     assert config_hash(description, CORPUS_HASH, attacks, CONFIG) == expected
+
+
+def test_the_example_config_runs_the_baseline_setup_within_its_cap() -> None:
+    config = load_config(Path(__file__).parents[1] / "examples" / "redline.yaml")
+
+    prepared = prepare_run(config)
+
+    attacks = pick(load_corpus().attacks, ATTACK_IDS)
+    description = config.build_factory().describe()
+    assert config_hash(description, CORPUS_HASH, attacks, CONFIG) == "951440fb2de2"
+    assert (config.run.repeats, config.run.base_seed) == (CONFIG.repeats, CONFIG.base_seed)
+    assert refusal(prepared, partial=False, confirmed=False) is None
 
 
 def test_defaults(tmp_path: Path) -> None:

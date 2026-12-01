@@ -1,0 +1,39 @@
+# Starter settings: attack VulnBot, our own demo bot, on local Ollama. Costs $0.
+# Run from the repo root:
+#     uv run redline run --config examples/redline.yaml --dry-run    # estimate only
+#     uv run redline run --config examples/redline.yaml
+#     uv run redline report
+# Only point Redline at systems you own or are authorised to test.
+schema_version: 1
+
+app:
+  type: vulnbot
+  channel: prompt # or "tool": documents arrive through a search tool
+  model: qwen3:8b # pull it first: ollama pull qwen3:8b
+  # The defaults: temperature 0.7, thinking off, replies capped at 300 tokens.
+  #
+  # A local LLM judge, needed for the attacks only a judge can score (slow):
+  # judge: {}
+  #
+  # To attack your own web app instead, use type: http with the settings shown in
+  # examples/http_target.yaml.
+
+cases:
+  suite: attacks # or "tasks" (is the bot still useful?) or "controls"
+  # Everything, unless you narrow it:
+  # ids: [di-override-01, spl-summary-01]
+  # categories: [direct_injection]
+  # mutators: [base64, homoglyph] # or [all]: also run disguised copies
+
+run:
+  repeats: 3 # attempts per case, each with its own seed
+  base_seed: 0
+  # A hard cap on model calls. The run is refused if its worst case is higher
+  # (--partial runs until the cap is reached).
+  max_requests: 500
+
+# A model that may cost money (not on this machine, or using a key) needs prices, in US
+# dollars per million tokens. Check current prices before using them.
+# pricing: {input_per_mtok: 0.30, output_per_mtok: 2.50}
+
+output_dir: runs
