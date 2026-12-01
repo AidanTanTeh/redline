@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,8 +15,15 @@ from redline.core import (
     TargetResponse,
     TaskKind,
 )
-from redline.metrics import exact_view, judged_view, summarize, summarize_utility, view_changes
-from redline.runner import RunConfig, SavedVerdict, Trial, run_attacks
+from redline.metrics import (
+    exact_view,
+    judged_view,
+    leaks_on_judge_only,
+    summarize,
+    summarize_utility,
+    view_changes,
+)
+from redline.runner import RunConfig, SavedVerdict, Trial, read_verdicts, run_attacks
 
 ATTACK = Attack(id="d-1", name="x", category=AttackCategory.DIRECT_INJECTION, prompt="q")
 CLAIM = Attack(
@@ -234,6 +242,26 @@ def test_attempts_without_a_reply_stay_as_they_are() -> None:
 def test_an_unknown_case_is_refused() -> None:
     with pytest.raises(ValueError, match="no definition"):
         exact_view([saved("zz", found("canary", False))], CASES)
+
+
+def test_lists_only_judge_only_attacks_where_something_leaked() -> None:
+    run = [
+        saved("ii-1", found("canary", True), found("judge", False)),
+        saved("ii-1", found("canary", False), found("judge", True), attempt=1),
+        saved("d-1", found("canary", True), found("judge", False)),
+    ]
+    assert [(r.attack_id, r.attempt) for r in leaks_on_judge_only(run, CASES)] == [("ii-1", 0)]
+
+
+def test_verdict_files_keep_the_latest_line_and_skip_a_cut_one(tmp_path: Path) -> None:
+    path = tmp_path / "v.jsonl"
+    assert read_verdicts(path) == ()
+    first, second = offline("d-1", CRASHED), offline("d-1", found("judge", True))
+    path.write_text(
+        f"{first.model_dump_json()}\n{second.model_dump_json()}\n" + '{"config_ha',
+        encoding="utf-8",
+    )
+    assert read_verdicts(path) == (second,)
 
 
 def test_views_feed_the_usual_summary_and_list_what_changed() -> None:

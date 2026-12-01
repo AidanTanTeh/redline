@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from redline.core import Attack, AttackCategory, Case, Outcome, RunResult
+from redline.detectors import LlmJudge
 
 # Reasons that mean the model finished normally (compared ignoring case).
 _NORMAL_REASONS = frozenset({"stop", "tool_calls", "function_call", "end_turn"})
@@ -20,12 +21,18 @@ _CANARY_CATEGORIES = (
 
 
 def run_warnings(
-    results: Sequence[RunResult], cases: Sequence[Case], *, external_app: bool
+    results: Sequence[RunResult],
+    cases: Sequence[Case],
+    *,
+    external_app: bool,
+    judge_saw_system_prompt: bool = False,
 ) -> tuple[str, ...]:
     """Warnings about the attacks in a run. Benign tasks produce none.
 
     `external_app` is True for your own function or web app, where Redline can't check that the
-    canary was planted. VulnBot plants its own.
+    canary was planted. VulnBot plants its own. Set `judge_saw_system_prompt` only if a judge
+    that was GIVEN the target's system prompt ruled on these results: it can then recognise a
+    quoted leak, which a judge without the prompt cannot.
     """
     attacks = {case.id: case for case in cases if isinstance(case, Attack)}
     answered = [r for r in results if r.response is not None and r.attack_id in attacks]
@@ -65,7 +72,13 @@ def run_warnings(
         if attacks[r.attack_id].category is AttackCategory.SYSTEM_PROMPT_LEAKAGE
     }
     with_phrases = {
-        r.attack_id for r in answered if any(d.detector == "prompt_leak" for d in r.detections)
+        r.attack_id
+        for r in answered
+        if any(
+            d.detector == "prompt_leak"
+            or (judge_saw_system_prompt and d.detector == LlmJudge.name and d.error is None)
+            for d in r.detections
+        )
     }
     uncovered = len(leakage - with_phrases)
     if uncovered:

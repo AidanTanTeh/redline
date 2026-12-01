@@ -23,12 +23,18 @@ import time
 from pathlib import Path
 
 import httpx
-from pydantic import ValidationError
 
 from redline.core import Case
 from redline.demo import bundled_cases, check_saved_secrets, saved_run_context
 from redline.detectors import JudgeConfig, JudgeError, local_judge_config
-from redline.runner import RunReport, SavedVerdict, definitions_match, judge_hash, rejudge
+from redline.runner import (
+    RunReport,
+    SavedVerdict,
+    definitions_match,
+    judge_hash,
+    read_verdicts,
+    rejudge,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -38,20 +44,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--limit", type=int, help="judge at most this many new replies per run")
     parser.add_argument("--dry-run", action="store_true", help="check and count, judge nothing")
     return parser.parse_args()
-
-
-def read_verdicts(path: Path) -> dict[tuple[str, str, int], SavedVerdict]:
-    """Earlier verdicts by attempt; the latest line for an attempt wins."""
-    if not path.exists():
-        return {}
-    found: dict[tuple[str, str, int], SavedVerdict] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            verdict = SavedVerdict.model_validate_json(line)
-        except ValidationError:
-            continue  # a line cut short by stopping the script: it will be judged again
-        found[verdict.key] = verdict
-    return found
 
 
 def load_report(path: Path) -> RunReport:
@@ -95,7 +87,7 @@ async def judge_one_run(
 
     name = f"{stem}.judge-{judge_hash(config)}"
     out_path = report_path.with_name(f"{name}.jsonl")
-    done = read_verdicts(out_path)
+    done = {verdict.key: verdict for verdict in read_verdicts(out_path)}
     answered = [r for r in report.results if r.response is not None]
     finished = {key for key, verdict in done.items() if verdict.detection.error is None}
     todo = [r for r in answered if (r.config_hash, r.attack_id, r.attempt) not in finished]

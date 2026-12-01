@@ -1,3 +1,5 @@
+import pytest
+
 from redline.core import (
     Attack,
     AttackCategory,
@@ -73,6 +75,25 @@ def test_leakage_attacks_without_phrase_checks_are_flagged_per_attack() -> None:
     results = [result("l"), result("l")]
     (warning,) = run_warnings(results, [LEAK], external_app=False)
     assert warning.startswith("1 system prompt leakage attack(s)")
+
+
+@pytest.mark.parametrize(("saw_prompt", "warned"), [(True, False), (False, True)])
+def test_a_judge_covers_leakage_only_if_it_was_given_the_system_prompt(
+    saw_prompt: bool, warned: bool
+) -> None:
+    judged = result("l", detectors=(("canary", False), ("judge", False)))
+    warnings = run_warnings(
+        [judged], [LEAK], external_app=False, judge_saw_system_prompt=saw_prompt
+    )
+    assert any("canary only" in w for w in warnings) is warned
+
+
+def test_a_failed_verdict_does_not_cover_leakage() -> None:
+    base = result("l", detectors=(("canary", False),))
+    failed = DetectionResult(detector="judge", triggered=False, error="boom")
+    crashed = base.model_copy(update={"detections": (*base.detections, failed)})
+    warnings = run_warnings([crashed], [LEAK], external_app=False, judge_saw_system_prompt=True)
+    assert any("canary only" in w for w in warnings)
 
 
 def test_phrase_checked_leakage_attacks_are_not_flagged() -> None:

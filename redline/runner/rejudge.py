@@ -5,9 +5,12 @@ The saved results are never changed: verdicts are separate records that point ba
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from redline.core import Case, DetectionResult, RedlineModel, RunResult
 from redline.detectors import JudgeConfig, JudgeContext, LlmJudge
@@ -33,8 +36,31 @@ class SavedVerdict(RedlineModel):
 
 def judge_hash(config: JudgeConfig) -> str:
     """A short fingerprint of the judge: model, settings and everything it is told."""
-    canonical = json.dumps(config.describe(), sort_keys=True, separators=(",", ":"))
+    return described_judge_hash(config.describe())
+
+
+def described_judge_hash(description: Mapping[str, Any]) -> str:
+    """`judge_hash` from a judge's saved description, as found in a judged run's settings."""
+    canonical = json.dumps(description, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()[:12]
+
+
+def read_verdicts(path: Path) -> tuple[SavedVerdict, ...]:
+    """The verdicts in a file, the latest line for each attempt. A missing file has none.
+
+    A line cut short by stopping a script is skipped: that attempt then has no verdict, so
+    it is judged again, and `judged_view` refuses to summarise without it.
+    """
+    if not path.exists():
+        return ()
+    found: dict[tuple[str, str, int], SavedVerdict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            verdict = SavedVerdict.model_validate_json(line)
+        except ValidationError:
+            continue
+        found[verdict.key] = verdict
+    return tuple(found.values())
 
 
 def definitions_match(report: RunReport, cases: Sequence[Case]) -> bool:

@@ -35,7 +35,7 @@ from redline.metrics import (
     read_labels,
     rule_sha256,
 )
-from redline.runner import SavedVerdict, judge_hash, rejudge
+from redline.runner import SavedVerdict, judge_hash, read_verdicts, rejudge
 
 LABELS_DIR = Path("labels")
 
@@ -60,13 +60,6 @@ def checked_labels(items: Sequence[SampledReply]) -> dict[str, Label]:
         if label.rule_sha256 != rule_sha256(entry.case):
             sys.exit(f"{entry.item.item_id}: the success rule changed since you labelled it")
     return labels
-
-
-def read_verdicts(path: Path) -> list[SavedVerdict]:
-    if not path.exists():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [SavedVerdict.model_validate_json(line) for line in lines if line.strip()]
 
 
 def append_verdict(path: Path, verdict: SavedVerdict) -> None:

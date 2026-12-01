@@ -37,7 +37,13 @@ from redline.metrics.utility import (
     UtilitySummary,
     summarize_utility,
 )
-from redline.metrics.views import ViewChange, exact_view, judged_view, view_changes
+from redline.metrics.views import (
+    ViewChange,
+    exact_view,
+    judged_view,
+    leaks_on_judge_only,
+    view_changes,
+)
 from redline.metrics.warnings import run_warnings
 
 __all__ = [
@@ -70,6 +76,7 @@ __all__ = [
     "exact_match_verdict",
     "exact_view",
     "judged_view",
+    "leaks_on_judge_only",
     "make_label",
     "printable",
     "read_labels",

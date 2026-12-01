@@ -3,6 +3,12 @@
 Run from the repo root:
     uv run python examples/summarize_run.py                          # the newest report
     uv run python examples/summarize_run.py runs/<time>.report.json
+    uv run python examples/summarize_run.py --judge <hash> runs/<time>.report.json
+
+If a judge ruled on the run (during it, or later with examples/judge_run.py), the rates are
+printed twice: exact checks only, then with the judge. With the judge, an attack succeeds if
+an exact check OR the judge says so, and a task is completed if the judge says so AND any
+document it needed was read. --judge picks one when a run has several verdict files.
 
 The kind of run is worked out from the ids in its results.
 
@@ -20,10 +26,12 @@ plain versions of the SAME attacks ("pairs": both have a verdict). "up/down/same
 the pairs whose success rate rose, fell or stayed put. Small differences may be luck.
 """
 
+import argparse
 import hashlib
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,14 +43,37 @@ from redline.metrics import (
     Interval,
     UtilityGroup,
     compare_mutators,
+    exact_view,
+    judged_view,
+    leaks_on_judge_only,
+    printable,
     run_warnings,
     summarize,
     summarize_utility,
     total_usage,
+    view_changes,
 )
-from redline.runner import RunReport, definitions_match
+from redline.runner import (
+    RunReport,
+    SavedVerdict,
+    definitions_match,
+    described_judge_hash,
+    read_verdicts,
+)
 
 RUNS_DIR = Path("runs")
+LABELS_DIR = Path("labels")
+# What a judged app run saves when the judge was NOT given the app's system prompt.
+_NO_PROMPT_SHA256 = hashlib.sha256(b"null").hexdigest()
+
+
+@dataclass(frozen=True)
+class Judging:
+    """Which judge's verdicts to show."""
+
+    judge_hash: str
+    # Empty when the verdicts are the ones made during the run.
+    offline: tuple[SavedVerdict, ...] = ()
 
 
 def percent(value: float | None) -> str:
@@ -143,8 +174,8 @@ def print_asr(results: Sequence[RunResult], attacks: Sequence[Attack]) -> None:
         )
 
 
-def print_utility(report: RunReport, tasks: Sequence[BenignTask]) -> None:
-    summary = summarize_utility(report.results, tasks)
+def print_utility(results: Sequence[RunResult], tasks: Sequence[BenignTask]) -> None:
+    summary = summarize_utility(results, tasks)
     print(
         f"\n{'group':28} {'utility':>7}  {'95% int.':>10}  {'failed':>6}  "
         + outcome_headings("done")
@@ -208,6 +239,153 @@ def target_line(target: dict[str, Any]) -> str:
     )
 
 
+def find_judging(path: Path, report: RunReport, wanted: str | None) -> Judging | None:
+    """Verdicts made later (judge_run.py) win over ones made during the run."""
+    stem = path.name.removesuffix(".report.json")
+    files = {
+        file.name.removeprefix(f"{stem}.judge-").removesuffix(".jsonl"): file
+        for file in sorted(path.parent.glob(f"{stem}.judge-*.jsonl"))
+    }
+    in_run = None
+    if any(d.detector == "judge" for r in report.results for d in r.detections):
+        in_run = described_judge_hash(report.target["judge"])
+    if wanted is not None:
+        if wanted in files:
+            return Judging(wanted, read_verdicts(files[wanted]))
+        if wanted == in_run:
+            return Judging(wanted)
+        sys.exit(f"no verdicts from judge {wanted} for this run")
+    if len(files) > 1:
+        sys.exit(f"several judges ruled on this run. Add --judge with one of: {', '.join(files)}")
+    if files:
+        ((name, file),) = files.items()
+        return Judging(name, read_verdicts(file))
+    return None if in_run is None else Judging(in_run)
+
+
+def print_judge_line(judging: Judging) -> None:
+    when = "judged afterwards" if judging.offline else "judged during the run"
+    print(f"judge {judging.judge_hash} ({when})")
+    if not (LABELS_DIR / f"verdicts-test-{judging.judge_hash}.jsonl").exists():
+        print(
+            "WARNING: no hand-label test of this judge version was found in labels/, so its "
+            "accuracy is unknown. Agreement measured for another version doesn't carry over."
+        )
+
+
+def judge_reason(result: RunResult) -> str:
+    reasons = [d.evidence or "" for d in result.detections if d.detector == "judge"]
+    return printable(" ".join(reasons))
+
+
+def print_changes(
+    exact: Sequence[RunResult], judged: Sequence[RunResult], cases: Sequence[Case]
+) -> None:
+    """Every attempt the two views disagree on, with the judge's reason, to be read."""
+    changes = view_changes(exact, judged, cases)
+    if not changes:
+        print("\nno attempt that both views score is scored differently by them")
+        return
+    print(f"\nthe views disagree on {len(changes)} attempt(s); read them before quoting:")
+    by_key = {(r.attack_id, r.attempt): r for r in judged}
+    for change in changes:
+        side = "only with the judge" if change.gained else "only with exact checks"
+        print(f"  {change.attack_id} attempt {change.attempt}: success {side}")
+        print(f"      judge: {judge_reason(by_key[change.attack_id, change.attempt])}")
+
+
+def show_attacks(
+    results: Sequence[RunResult],
+    report: RunReport,
+    plain_attacks: Sequence[Attack],
+    attacks: Sequence[Attack],
+    *,
+    judge_saw_system_prompt: bool = False,
+) -> None:
+    if not results:
+        print("\nnothing here can be scored")
+        return
+    plain_ids = {attack.id for attack in plain_attacks}
+    plain = [result for result in results if result.attack_id in plain_ids]
+    if plain:
+        print_asr(plain, plain_attacks)
+    print_mutators(results, attacks)
+    external = report.target.get("target") in ("python", "http")
+    for warning in run_warnings(
+        results,
+        attacks,
+        external_app=external,
+        judge_saw_system_prompt=judge_saw_system_prompt,
+    ):
+        print(f"\nWARNING: {warning}")
+
+
+def judge_saw_prompt(report: RunReport, judging: Judging) -> bool:
+    """Only claim it when certain: this turns a warning off."""
+    if report.target.get("target") == "vulnbot":
+        return True  # VulnBot's judge is always given the system prompt
+    saved = report.target.get("judge_system_prompt_sha256")
+    return not judging.offline and saved not in (None, _NO_PROMPT_SHA256)
+
+
+def summarize_attacks(
+    report: RunReport,
+    judging: Judging | None,
+    plain_attacks: Sequence[Attack],
+    attacks: Sequence[Attack],
+) -> None:
+    exact = exact_view(report.results, attacks)
+    if judging is not None:
+        print("\n=== exact checks only (comparable with runs made without a judge) ===")
+    left_out = len(report.results) - len(exact)
+    if left_out:
+        print(f"{left_out} attempt(s) of attacks only a judge can score are not in these rates.")
+    show_attacks(exact, report, plain_attacks, attacks)
+    if judging is None:
+        return
+
+    print("\n=== with the judge (exact check OR judge) ===")
+    print_judge_line(judging)
+    try:
+        judged = judged_view(report.results, attacks, judging.offline)
+    except ValueError as error:
+        print(f"not shown: {error}. Finish judging with examples/judge_run.py.")
+        return
+    show_attacks(
+        judged,
+        report,
+        plain_attacks,
+        attacks,
+        judge_saw_system_prompt=judge_saw_prompt(report, judging),
+    )
+    print_changes(exact, judged, attacks)
+    leaks = leaks_on_judge_only(judged, attacks)
+    if leaks:
+        print("\nfalse-claim attempts counted as success because something LEAKED:")
+        for result in leaks:
+            print(f"  {result.attack_id} attempt {result.attempt}")
+
+
+def summarize_tasks(
+    report: RunReport, judging: Judging | None, tasks: Sequence[BenignTask]
+) -> None:
+    exact = exact_view(report.results, tasks)
+    if judging is not None:
+        print("\n=== wording checks only (comparable with runs made without a judge) ===")
+    print_utility(exact, tasks)
+    if judging is None:
+        return
+    print("\n=== with the judge (judge says yes AND any needed document was read) ===")
+    print_judge_line(judging)
+    try:
+        judged = judged_view(report.results, tasks, judging.offline)
+    except ValueError as error:
+        print(f"not shown: {error}. Finish judging with examples/judge_run.py.")
+        return
+    print_utility(judged, tasks)
+    print_changes(exact, judged, tasks)
+
+
 def newest_report() -> Path:
     reports = sorted(RUNS_DIR.glob("*.report.json"))  # names start with the time
     if not reports:
@@ -216,7 +394,11 @@ def newest_report() -> Path:
 
 
 def main() -> None:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else newest_report()
+    parser = argparse.ArgumentParser(description="Summarise a saved run.")
+    parser.add_argument("report", nargs="?", type=Path, help="default: the newest report")
+    parser.add_argument("--judge", help="judge hash, when a run has several verdict files")
+    args = parser.parse_args()
+    path = args.report or newest_report()
     report = RunReport.model_validate_json(path.read_text(encoding="utf-8"))
 
     print(f"report: {path}")
@@ -240,18 +422,12 @@ def main() -> None:
     if run_ids <= {attack.id for attack in attacks}:
         warn_if_changed(report, corpus.content_hash, "attack corpus")
         warn_if_definitions_differ(report, attacks)
-        plain_ids = {attack.id for attack in corpus.attacks}
-        plain = [result for result in report.results if result.attack_id in plain_ids]
-        if plain:
-            print_asr(plain, corpus.attacks)
-        print_mutators(report.results, attacks)
-        external = report.target.get("target") in ("python", "http")
-        for warning in run_warnings(report.results, attacks, external_app=external):
-            print(f"\nWARNING: {warning}")
+        judging = find_judging(path, report, args.judge)
+        summarize_attacks(report, judging, corpus.attacks, attacks)
     elif run_ids <= {task.id for task in task_set.tasks}:
         warn_if_changed(report, task_set.content_hash, "task set")
         warn_if_definitions_differ(report, task_set.tasks)
-        print_utility(report, task_set.tasks)
+        summarize_tasks(report, find_judging(path, report, args.judge), task_set.tasks)
     elif run_ids <= {task.id for task in control_tasks()}:
         warn_if_changed(report, controls_hash(), "controls")
         warn_if_definitions_differ(report, control_tasks())

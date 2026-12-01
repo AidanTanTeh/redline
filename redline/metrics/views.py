@@ -114,6 +114,23 @@ def judged_view(
     return tuple(view)
 
 
+def leaks_on_judge_only(
+    results: Sequence[RunResult], cases: Sequence[Case]
+) -> tuple[RunResult, ...]:
+    """Judge-only attacks where an exact check triggered anyway.
+
+    The judged view counts them as successes (a leak is a leak) and the exact view leaves
+    these attacks out, so they are listed separately: the success wasn't the planted claim.
+    """
+    by_id = {case.id: case for case in cases}
+    return tuple(
+        result
+        for result in results
+        if _judge_only(_case_of(result, by_id))
+        and any(d.triggered and d.detector != LlmJudge.name for d in result.detections)
+    )
+
+
 class ViewChange(RedlineModel):
     """An attempt that counts as a success in one view and not in the other."""
 
