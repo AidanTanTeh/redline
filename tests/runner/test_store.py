@@ -10,8 +10,10 @@ from redline.runner import (
     RunReport,
     RunWriter,
     load_report,
-    newest_report,
+    load_run,
+    newest_run,
     previous_speed,
+    recover_report,
 )
 from tests.runner.test_cost import FakeFactory
 
@@ -41,6 +43,22 @@ def report(
         started_at=WHEN,
         finished_at=WHEN + timedelta(minutes=1),
     )
+
+
+def plan() -> RunReport:
+    """Three attempts, none run yet."""
+    waiting = tuple(
+        RunResult(
+            attack_id="d-01",
+            attempt=attempt,
+            target="fake",
+            model="m",
+            config_hash="abc",
+            outcome=Outcome.NOT_RUN,
+        )
+        for attempt in range(3)
+    )
+    return report(*waiting).model_copy(update={"finished_at": WHEN})
 
 
 def save(directory: Path, saved: RunReport, minutes: int = 0) -> Path:
@@ -120,11 +138,11 @@ def test_a_broken_report_is_reported_without_quoting_it(tmp_path: Path) -> None:
         load_report(tmp_path / "missing.report.json")
 
 
-def test_the_newest_report_is_the_one_started_last(tmp_path: Path) -> None:
+def test_the_newest_run_is_the_one_started_last(tmp_path: Path) -> None:
     later = save(tmp_path, report(), minutes=5)
     save(tmp_path, report(), minutes=0)
 
-    assert newest_report(tmp_path) == later
+    assert newest_run(tmp_path) == later
 
 
 def test_a_broken_newest_report_is_not_skipped(tmp_path: Path) -> None:
@@ -132,35 +150,119 @@ def test_a_broken_newest_report_is_not_skipped(tmp_path: Path) -> None:
     broken = tmp_path / "20270101T000000000000Z.report.json"
     broken.write_text("{", encoding="utf-8")
 
-    assert newest_report(tmp_path) == broken
+    assert newest_run(tmp_path) == broken
     with pytest.raises(ReportError):
-        load_report(newest_report(tmp_path))
+        load_run(newest_run(tmp_path))
 
 
-def test_a_later_unfinished_run_is_not_hidden_by_an_older_report(tmp_path: Path) -> None:
+def test_a_later_run_without_a_plan_is_not_hidden_by_an_older_report(tmp_path: Path) -> None:
     save(tmp_path, report())
     with RunWriter(tmp_path, started=WHEN + timedelta(minutes=5)) as stopped:
         stopped.add(result())
 
-    with pytest.raises(ReportError, match="has no report"):
-        newest_report(tmp_path)
+    with pytest.raises(ReportError, match="no report and no plan"):
+        newest_run(tmp_path)
 
 
-def test_other_files_do_not_count_as_unfinished_runs(tmp_path: Path) -> None:
-    with RunWriter(tmp_path, started=WHEN - timedelta(minutes=5)) as old_stopped:
-        old_stopped.add(result())
+def test_a_later_stopped_run_is_the_newest(tmp_path: Path) -> None:
+    save(tmp_path, report())
+    with RunWriter(tmp_path, started=WHEN + timedelta(minutes=5)) as stopped:
+        stopped.start(plan())
+
+    assert newest_run(tmp_path) == stopped.plan_path
+
+
+def test_other_files_do_not_count_as_runs(tmp_path: Path) -> None:
     with RunWriter(tmp_path, started=WHEN) as finished:
         finished.add(result())
         finished.save(report(result()))
-    (tmp_path / "20261201T093000000000Z.judge-abc.jsonl").write_text("", encoding="utf-8")
+    (tmp_path / "20270101T000000000000Z.judge-abc.jsonl").write_text("", encoding="utf-8")
     (tmp_path / "robustness.judge-abc.jsonl").write_text("", encoding="utf-8")
 
-    assert newest_report(tmp_path) == finished.report_path
+    assert newest_run(tmp_path) == finished.report_path
 
 
-def test_no_reports_at_all(tmp_path: Path) -> None:
-    with pytest.raises(ReportError, match="no reports"):
-        newest_report(tmp_path / "nowhere")
+def test_no_runs_at_all(tmp_path: Path) -> None:
+    with pytest.raises(ReportError, match="no runs"):
+        newest_run(tmp_path / "nowhere")
+
+
+def test_saving_the_report_removes_the_plan(tmp_path: Path) -> None:
+    with RunWriter(tmp_path, started=WHEN) as writer:
+        writer.start(plan())
+        writer.add(result())
+        writer.save(report(result()))
+
+    assert not writer.plan_path.exists()
+    assert writer.results_path.exists()
+    assert writer.report_path.exists()
+
+
+def test_a_stopped_run_is_recovered_with_the_rest_not_run(tmp_path: Path) -> None:
+    with RunWriter(tmp_path, started=WHEN) as writer:
+        writer.start(plan())
+        writer.add(result(attempt=1))
+
+    recovered = load_run(writer.plan_path)
+
+    assert [(r.attempt, r.outcome) for r in recovered.results] == [
+        (0, Outcome.NOT_RUN),
+        (1, Outcome.RESISTED),
+        (2, Outcome.NOT_RUN),
+    ]
+    assert recovered.finished_at == recovered.results[1].timestamp
+
+
+def test_a_run_stopped_before_any_result_is_all_not_run(tmp_path: Path) -> None:
+    with RunWriter(tmp_path, started=WHEN) as writer:
+        writer.start(plan())
+
+    recovered = recover_report(writer.plan_path)
+
+    assert {r.outcome for r in recovered.results} == {Outcome.NOT_RUN}
+    assert recovered.finished_at == WHEN
+
+
+def test_a_half_written_last_line_is_dropped(tmp_path: Path) -> None:
+    with RunWriter(tmp_path, started=WHEN) as writer:
+        writer.start(plan())
+        writer.add(result(attempt=0))
+    with writer.results_path.open("ab") as out:
+        # Cut in the middle of a multi-byte character, the worst place.
+        out.write(b'{"attack_id":"d-01","error":"\xe5\x8d')
+
+    recovered = recover_report(writer.plan_path)
+
+    assert [r.outcome for r in recovered.results] == [
+        Outcome.RESISTED,
+        Outcome.NOT_RUN,
+        Outcome.NOT_RUN,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ("{broken}\n", "line 2 is not a valid result"),
+        (result(attempt=0).model_dump_json() + "\n", "don't match"),  # twice
+        (result(attempt=7).model_dump_json() + "\n", "don't match"),  # never planned
+        (
+            result(attempt=1).model_copy(update={"config_hash": "zzz"}).model_dump_json() + "\n",
+            "don't match",
+        ),
+    ],
+)
+def test_damaged_or_mixed_up_results_are_not_recovered(
+    tmp_path: Path, extra: str, message: str
+) -> None:
+    with RunWriter(tmp_path, started=WHEN) as writer:
+        writer.start(plan())
+        writer.add(result(attempt=0))
+    with writer.results_path.open("a", encoding="utf-8") as out:
+        out.write(extra)
+
+    with pytest.raises(ReportError, match=message):
+        recover_report(writer.plan_path)
 
 
 def test_speed_comes_from_the_same_case_set_first(tmp_path: Path) -> None:

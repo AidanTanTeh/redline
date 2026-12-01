@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,7 +18,15 @@ from redline.core import (
     ToolCallMatch,
 )
 from redline.detectors import Detector, RegexDetector
-from redline.runner import RunConfig, RunReport, Trial, run_attacks
+from redline.runner import (
+    RunConfig,
+    RunReport,
+    RunWriter,
+    Trial,
+    load_run,
+    newest_run,
+    run_attacks,
+)
 
 Send = Callable[[str], Awaitable[TargetResponse]]
 
@@ -305,6 +314,87 @@ async def test_failing_preflight_stops_before_any_attempt() -> None:
 async def test_duplicate_attack_ids_are_rejected() -> None:
     with pytest.raises(ValueError, match="unique"):
         await run(FakeFactory(), attack("a-1"), attack("a-1"))
+
+
+async def test_the_plan_is_handed_over_before_anything_is_sent() -> None:
+    events: list[str] = []
+    plans: list[RunReport] = []
+
+    async def send(prompt: str) -> TargetResponse:
+        events.append("send")
+        return reply()
+
+    def on_start(plan: RunReport) -> None:
+        events.append("start")
+        plans.append(plan)
+
+    tool_attack = attack("t-1", success_tool_call=ToolCallMatch(tool="send_email"))
+    report = await run_attacks(
+        [attack("a-1"), tool_attack],
+        FakeFactory(send),
+        RunConfig(repeats=2, base_seed=5),
+        cases_hash="h",
+        on_start=on_start,
+    )
+
+    assert events == ["start", "send", "send"]
+    (plan,) = plans
+    assert [(r.attack_id, r.attempt, r.seed, r.outcome) for r in plan.results] == [
+        ("a-1", 0, 5, Outcome.NOT_RUN),
+        ("a-1", 1, 6, Outcome.NOT_RUN),
+        ("t-1", 0, 5, Outcome.SKIPPED),
+        ("t-1", 1, 6, Outcome.SKIPPED),
+    ]
+    assert (plan.config_hash, plan.cases_hash) == (report.config_hash, report.cases_hash)
+    assert (plan.target, plan.started_at) == (report.target, report.started_at)
+
+
+async def test_a_refused_run_hands_over_no_plan() -> None:
+    plans: list[RunReport] = []
+
+    with pytest.raises(ValueError, match="unique"):
+        await run_attacks(
+            [attack("a-1"), attack("a-1")],
+            FakeFactory(),
+            RunConfig(),
+            cases_hash="h",
+            on_start=plans.append,
+        )
+
+    assert plans == []
+
+
+async def test_a_run_stopped_partway_can_be_recovered(tmp_path: Path) -> None:
+    stuck = asyncio.Event()
+
+    async def send(prompt: str) -> TargetResponse:
+        if prompt == "a-2":
+            stuck.set()
+            await asyncio.sleep(60)  # never gets to finish
+        return reply()
+
+    with RunWriter(tmp_path) as writer:
+        run_task = asyncio.create_task(
+            run_attacks(
+                [attack("a-1"), attack("a-2"), attack("a-3")],
+                FakeFactory(send),
+                RunConfig(),
+                cases_hash="h",
+                on_start=writer.start,
+                on_result=writer.add,
+            )
+        )
+        await stuck.wait()
+        run_task.cancel()  # what Ctrl+C does under asyncio.run
+        with pytest.raises(asyncio.CancelledError):
+            await run_task
+
+    recovered = load_run(newest_run(tmp_path))
+    assert [(r.attack_id, r.outcome) for r in recovered.results] == [
+        ("a-1", Outcome.RESISTED),
+        ("a-2", Outcome.NOT_RUN),
+        ("a-3", Outcome.NOT_RUN),
+    ]
 
 
 @pytest.mark.parametrize("limit", [1, 3])

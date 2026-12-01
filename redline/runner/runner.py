@@ -61,11 +61,15 @@ async def run_attacks(
     pricing: Pricing | None = None,
     allow_over_estimate: bool = False,
     judge_pricing: Pricing | None = None,
+    on_start: Callable[[RunReport], None] | None = None,
 ) -> RunReport:
     """Run every attack `config.repeats` times and return all the results.
 
     A failing attempt becomes an ERROR result and the run carries on. `on_result` is called as
     each attempt finishes; if it raises, the run stops (losing results silently is worse).
+    `on_start` is called once, after every check has passed and before anything is sent, with
+    the plan: a report in which no attempt has run yet. Save it to be able to read a run that
+    gets stopped.
     `sleep` is only the wait between retries, replaceable in tests.
 
     With `config.max_requests` or `config.max_cost_usd` set (a cost cap also needs `pricing`):
@@ -85,6 +89,30 @@ async def run_attacks(
         attacks, factory, config, pricing, judge_pricing, allow_over_estimate
     )
     started_at = datetime.now(UTC)
+    if on_start is not None:
+        planned = tuple(
+            RunResult(
+                attack_id=attack.id,
+                attempt=attempt,
+                target=factory.name,
+                model=factory.model,
+                config_hash=run_hash,
+                seed=config.seed_for(attempt),
+                outcome=Outcome.NOT_RUN if can_run(factory, attack) else Outcome.SKIPPED,
+            )
+            for attack in attacks
+            for attempt in range(config.repeats)
+        )
+        on_start(
+            RunReport(
+                results=planned,
+                config_hash=run_hash,
+                cases_hash=cases_hash,
+                target=description,
+                started_at=started_at,
+                finished_at=started_at,
+            )
+        )
     # At most this many attempts are in flight at once.
     slots = asyncio.Semaphore(config.max_concurrency)
 
