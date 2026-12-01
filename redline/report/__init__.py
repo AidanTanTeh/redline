@@ -11,6 +11,7 @@ from redline.report.summary import (
     SummaryError,
     build_summary,
 )
+from redline.report.text import render_text
 
 __all__ = [
     "AttackView",
@@ -22,4 +23,5 @@ __all__ = [
     "RunSummary",
     "SummaryError",
     "build_summary",
+    "render_text",
 ]

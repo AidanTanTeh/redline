@@ -17,7 +17,8 @@ from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
 from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
 from redline.metrics import printable, total_usage
-from redline.runner import RunReport, RunWriter
+from redline.report import build_summary, render_text
+from redline.runner import ReportError, RunReport, RunWriter, newest_run
 from redline.session import PreparedRun, execute_run, prepare_run, refusal, run_problem
 from redline.suite import SelectionError
 
@@ -227,6 +228,28 @@ def run(
     problem = run_problem(report)
     if problem is not None:
         _fail(problem, EXIT_INCOMPLETE)
+
+
+@app.command()
+def report(
+    path: Annotated[
+        Path | None,
+        typer.Argument(help="A .report.json, or a stopped run's .plan.json. Default: newest."),
+    ] = None,
+    runs: Annotated[Path, typer.Option(help="Where to look for the newest run.")] = Path("runs"),
+    judge: Annotated[
+        str | None, typer.Option(help="Judge hash, when several judges ruled on the run.")
+    ] = None,
+    labels: Annotated[Path, typer.Option(help="Where hand-label tests of judges are kept.")] = Path(
+        "labels"
+    ),
+) -> None:
+    """Show a saved run's success rates, or utility for a task run. Calls no model."""
+    try:
+        summary = build_summary(path or newest_run(runs), judge=judge, labels_dir=labels)
+    except (CorpusError, ReportError, ValueError) as error:
+        _fail(str(error))
+    typer.echo(render_text(summary))
 
 
 @app.command()
