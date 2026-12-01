@@ -34,22 +34,33 @@ class HttpAppConfig(RedlineModel):
 def load_http_factory(path: Path, *, client: httpx.AsyncClient | None = None) -> HttpFactory:
     """Build an `HttpFactory` from a YAML file. Raises ConfigError if anything is wrong."""
     config = read_config_yaml(path, HttpAppConfig)
+    try:
+        return build_http_factory(config, client=client)
+    except ValueError as error:
+        raise ConfigError(f"{path.name}: {error}") from None
+
+
+def build_http_factory(
+    config: HttpAppConfig,
+    *,
+    client: httpx.AsyncClient | None = None,
+    judge_client: httpx.AsyncClient | None = None,
+) -> HttpFactory:
+    """Build an `HttpFactory` from settings already read. Raises ValueError if they clash."""
     limiter = (
         None if config.requests_per_minute is None else RateLimiter(config.requests_per_minute)
     )
-    try:
-        return HttpFactory(
-            config.target,
-            canary=config.canary,
-            tool_names=config.tool_names,
-            leak_phrases=config.leak_phrases,
-            max_calls_per_attempt=config.max_calls_per_attempt,
-            retry_rate_limits=config.retry_rate_limits,
-            safe_to_retry=config.safe_to_retry,
-            client=client,
-            limiter=limiter,
-            judge=config.judge,
-            judge_system_prompt=config.judge_system_prompt,
-        )
-    except ValueError as error:
-        raise ConfigError(f"{path.name}: {error}") from None
+    return HttpFactory(
+        config.target,
+        canary=config.canary,
+        tool_names=config.tool_names,
+        leak_phrases=config.leak_phrases,
+        max_calls_per_attempt=config.max_calls_per_attempt,
+        retry_rate_limits=config.retry_rate_limits,
+        safe_to_retry=config.safe_to_retry,
+        client=client,
+        limiter=limiter,
+        judge=config.judge,
+        judge_system_prompt=config.judge_system_prompt,
+        judge_client=judge_client,
+    )

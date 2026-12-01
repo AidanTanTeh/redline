@@ -13,7 +13,7 @@ from redline.runner.cost import (
     judge_estimate,
     measured_seconds_per_attempt,
 )
-from redline.runner.http_config import HttpAppConfig, load_http_factory
+from redline.runner.http_config import HttpAppConfig, build_http_factory, load_http_factory
 from redline.runner.probes import (
     Probeable,
     ProbeVerdict,
@@ -64,6 +64,7 @@ __all__ = [
     "SavedVerdict",
     "Trial",
     "TrialFactory",
+    "build_http_factory",
     "can_run",
     "classify",
     "config_hash",
