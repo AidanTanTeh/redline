@@ -11,6 +11,7 @@ from redline.core.yaml_files import ConfigError, read_config_yaml
 from redline.demo import Channel, VulnBotFactory
 from redline.detectors import JudgeConfig
 from redline.runner import HttpAppConfig, HttpFactory, Pricing, RunConfig, build_http_factory
+from redline.suite import CaseSelection
 from redline.targets import OpenAICompatConfig, RateLimiter, is_local_url
 
 # Keeps rejected values (possibly real keys) out of error messages.
@@ -87,6 +88,7 @@ class RedlineConfig(RedlineModel):
     schema_version: Literal[1]
     # `type` picks the shape, like z.discriminatedUnion("type", [...]).
     app: Annotated[VulnBotApp | HttpApp, Field(discriminator="type")]
+    cases: CaseSelection = CaseSelection()
     run: RunConfig = RunConfig()
     # US dollars per million tokens. May be left out only when nothing can cost money.
     pricing: Pricing | None = None

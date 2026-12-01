@@ -1,0 +1,127 @@
+"""Choose which attacks or benign tasks a run sends."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal, Self
+
+from pydantic import model_validator
+
+from redline.attacks import Mutator, bundled_mutators, load_corpus, make_variants
+from redline.benign import control_mutators, control_tasks, controls_hash, load_tasks
+from redline.core import Attack, AttackCategory, Case, RedlineModel
+
+# In `mutators`, stands for every mutator there is.
+ALL_MUTATORS = "all"
+
+
+class SelectionError(ValueError):
+    """The selection names something that doesn't exist, or leaves nothing to run."""
+
+
+class CaseSelection(RedlineModel):
+    """What to run. The default is every attack, undisguised."""
+
+    suite: Literal["attacks", "tasks", "controls"] = "attacks"
+    # Empty means all of them.
+    ids: tuple[str, ...] = ()
+    # Attacks only. Empty means every category.
+    categories: tuple[AttackCategory, ...] = ()
+    # Attacks: run each one plain AND disguised. Controls: which disguises to check.
+    mutators: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _settings_fit_the_suite(self) -> Self:
+        if self.suite == "controls" and (self.ids or self.categories):
+            raise ValueError("controls are a fixed set: only mutators can narrow them")
+        if self.suite == "tasks" and (self.categories or self.mutators):
+            raise ValueError("categories and mutators apply to attacks, not benign tasks")
+        if self.ids and self.categories:
+            raise ValueError("give either ids or categories, not both")
+        if len(set(self.ids)) != len(self.ids):
+            raise ValueError("an id is listed twice")
+        return self
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The chosen cases and where they came from."""
+
+    cases: tuple[Case, ...]
+    # Fingerprint of ALL the files the cases were loaded from, to record with the results.
+    cases_hash: str
+    # What to call one of them in messages.
+    noun: Literal["attack", "task"]
+
+
+def _choose_mutators(names: Sequence[str], available: Sequence[Mutator]) -> list[Mutator]:
+    by_name = {mutator.name: mutator for mutator in available}
+    wanted = list(by_name) if ALL_MUTATORS in names else list(names)
+    unknown = [name for name in wanted if name not in by_name]
+    if unknown:
+        raise SelectionError(
+            f"unknown mutator(s) {unknown}. Choose from: {ALL_MUTATORS}, {', '.join(by_name)}"
+        )
+    if len(set(wanted)) != len(wanted):
+        raise SelectionError("a mutator is listed twice")
+    return [by_name[name] for name in wanted]
+
+
+def _by_ids[C: Case](cases: Sequence[C], ids: Sequence[str], noun: str) -> list[C]:
+    """The cases with these ids, in the order asked for. No ids means all of them."""
+    if not ids:
+        return list(cases)
+    by_id = {case.id: case for case in cases}
+    unknown = [i for i in ids if i not in by_id]
+    if unknown:
+        raise SelectionError(
+            f"unknown {noun} id(s) {unknown}. Choose from: {', '.join(sorted(by_id))}"
+        )
+    return [by_id[i] for i in ids]
+
+
+def select_cases(selection: CaseSelection) -> Selection:
+    """Load the bundled cases the selection asks for.
+
+    Raises SelectionError for an unknown id or mutator, or if nothing is left to run.
+    """
+    if selection.suite == "controls":
+        chosen = (
+            _choose_mutators(selection.mutators, control_mutators()) if selection.mutators else None
+        )
+        return Selection(control_tasks(chosen), controls_hash(), "task")
+
+    if selection.suite == "tasks":
+        task_set = load_tasks()
+        tasks = _by_ids(task_set.tasks, selection.ids, "task")
+        return Selection(tuple(tasks), task_set.content_hash, "task")
+
+    corpus = load_corpus()
+    attacks = _by_ids(corpus.attacks, selection.ids, "attack")
+    if selection.categories:
+        attacks = [a for a in attacks if a.category in selection.categories]
+    if not attacks:
+        raise SelectionError("no attacks match the selection")
+    variants: tuple[Attack, ...] = ()
+    if selection.mutators:
+        mutators = _choose_mutators(selection.mutators, bundled_mutators())
+        # Built in corpus order, so listing ids differently doesn't reorder the disguises.
+        picked = {a.id for a in attacks}
+        plain = [a for a in corpus.attacks if a.id in picked]
+        if ALL_MUTATORS not in selection.mutators:
+            # Dropping one quietly would look like that disguise had been tested.
+            idle = [m.name for m in mutators if not any(m.applies_to(a) for a in plain)]
+            if idle:
+                raise SelectionError(f"mutator(s) {idle} apply to none of the selected attacks")
+        variants = make_variants(plain, mutators)
+    return Selection((*attacks, *variants), corpus.content_hash, "attack")
+
+
+def bundled_cases() -> list[Case]:
+    """Everything a saved VulnBot run can refer to: attacks, disguises, tasks and controls."""
+    attacks = load_corpus().attacks
+    return [
+        *attacks,
+        *make_variants(attacks, bundled_mutators()),
+        *load_tasks().tasks,
+        *control_tasks(),
+    ]

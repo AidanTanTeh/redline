@@ -14,7 +14,6 @@ from redline.demo.judge_probes import (
 )
 from redline.demo.saved_runs import (
     SampledReply,
-    bundled_cases,
     check_saved_secrets,
     load_sampled,
     saved_run_context,
@@ -22,6 +21,7 @@ from redline.demo.saved_runs import (
 from redline.demo.tools import FakeTool, search_docs_tool, send_email_tool
 from redline.demo.vulnbot import VulnBot, make_canary
 from redline.detectors import CANARY_PREFIX, seeded_canary
+from redline.suite import bundled_cases
 
 __all__ = [
     "BASE_REPLIES",

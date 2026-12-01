@@ -8,6 +8,7 @@ from redline.config import HttpApp, RedlineConfig, VulnBotApp, load_config
 from redline.core.yaml_files import ConfigError
 from redline.demo import VulnBotFactory
 from redline.runner import HttpFactory, Pricing, RunConfig, config_hash
+from redline.suite import select_cases
 from tests.demo.test_baseline_hashes import ATTACK_IDS, CONFIG, CORPUS_HASH, pick
 
 MINIMAL = """\
@@ -66,6 +67,14 @@ def test_an_http_app_builds_an_http_factory(tmp_path: Path) -> None:
     assert isinstance(config.app, HttpApp)
     assert isinstance(config.build_factory(), HttpFactory)
     assert config.run.max_requests == 40
+
+
+def test_a_cases_section_is_read(tmp_path: Path) -> None:
+    text = MINIMAL + "cases: {suite: attacks, ids: [di-override-01], mutators: [base64]}\n"
+
+    selected = select_cases(load(tmp_path, text).cases)
+
+    assert [case.id for case in selected.cases] == ["di-override-01", "di-override-01--base64"]
 
 
 def test_a_local_judge_needs_no_price(tmp_path: Path) -> None:

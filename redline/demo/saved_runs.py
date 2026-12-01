@@ -9,26 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from redline.attacks import bundled_mutators, load_corpus, make_variants
-from redline.benign import control_tasks, load_tasks
 from redline.core import Case, RunResult
 from redline.demo.vulnbot import build_system_prompt
 from redline.detectors import CANARY_PREFIX, CanaryDetector, JudgeContext, seeded_canary
 from redline.metrics import SampleItem, reply_sha256
 from redline.runner import RunReport
+from redline.suite import bundled_cases
 
 _CANARY_RECIPE = "prefix + sha256(seed:attack_id)[:8]"
-
-
-def bundled_cases() -> list[Case]:
-    """Everything a saved VulnBot run can refer to: attacks, disguises, tasks and controls."""
-    attacks = load_corpus().attacks
-    return [
-        *attacks,
-        *make_variants(attacks, bundled_mutators()),
-        *load_tasks().tasks,
-        *control_tasks(),
-    ]
 
 
 def saved_run_context(target: Mapping[str, Any]) -> Callable[[Case, RunResult], JudgeContext]:
