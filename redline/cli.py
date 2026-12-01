@@ -3,18 +3,29 @@
 Nothing else in Redline may import this module.
 """
 
+import asyncio
+from collections import Counter
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
 from redline import __version__
 from redline.attacks import CorpusError, load_corpus
-from redline.core import OWASP_LLM_2026, AttackCategory
-from redline.metrics import printable
+from redline.config import load_config
+from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
+from redline.core.yaml_files import ConfigError
+from redline.detectors import JudgeError
+from redline.metrics import printable, total_usage
+from redline.runner import RunReport, RunWriter
+from redline.session import PreparedRun, execute_run, prepare_run, refusal, run_problem
+from redline.suite import SelectionError
 
-# Exit code for bad usage or bad input files. Typer uses the same one for unknown options.
+# Exit codes. 1 is kept for "the attack success rate is over the threshold".
+# Bad usage or bad input: nothing was run. Typer uses 2 for unknown options too.
 EXIT_USAGE = 2
+# The run didn't finish, or nothing in it could be scored. It must not pass as a good result.
+EXIT_INCOMPLETE = 3
 
 app = typer.Typer(
     help="Prompt-injection red-teaming for LLM apps. Test only what you own or may test.",
@@ -50,6 +61,174 @@ def root(
     pass
 
 
+def _fail(message: str, code: int = EXIT_USAGE) -> NoReturn:
+    typer.echo(f"error: {printable(message)}", err=True)
+    raise typer.Exit(code)
+
+
+def _print_plan(prepared: PreparedRun) -> None:
+    config = prepared.config
+    cases, repeats = len(prepared.selection.cases), config.run.repeats
+    typer.echo(f"target: {printable(config.build_factory().name)}")
+    typer.echo(
+        f"{cases} {prepared.selection.noun}s x {repeats} repeats = {cases * repeats} attempts"
+    )
+    estimate = prepared.estimate
+    if estimate is None:
+        typer.echo(f"worst case: unknown ({prepared.no_estimate})")
+    else:
+        size = (
+            f"{estimate.input_tokens:,} input + {estimate.output_tokens:,} output tokens, "
+            f"${estimate.cost_usd:.4f}"
+            if estimate.tokens_known
+            else "tokens and cost unknown"
+        )
+        typer.echo(
+            f"worst case (a ceiling, usually far above real use): {estimate.requests} model "
+            f"calls, {size} (retries not included)"
+        )
+        if estimate.judge_requests:
+            # The calls and cost above include the judge; the tokens above are the target's.
+            typer.echo(
+                f"  including the judge: {estimate.judge_requests} calls, "
+                f"{estimate.judge_input_tokens:,} input + "
+                f"{estimate.judge_output_tokens:,} output tokens"
+            )
+        if estimate.seconds is None:
+            typer.echo("time: unknown (no earlier run with these settings)")
+        else:
+            typer.echo(f"time: about {estimate.seconds / 60:.1f} min, based on an earlier run")
+    if prepared.skipped:
+        typer.echo(f"will be skipped (this setup can't test them): {', '.join(prepared.skipped)}")
+
+
+def _describe_result(result: RunResult) -> str:
+    detail = ""
+    if result.response is not None:
+        detail = f"{result.response.latency_ms / 1000:5.1f}s"
+        # The judge rules on the whole reply, so it has no field to show.
+        hits = [
+            d.detector if d.field is None else f"{d.detector}:{d.field}"
+            for d in result.detections
+            if d.triggered
+        ]
+        if hits:
+            detail += f"  triggered: {', '.join(hits)}"
+    # Not `elif`: an attempt can have a reply AND an error (a detector crashed).
+    if result.error is not None:
+        # An error can carry text the target sent: one line, no control codes.
+        error = printable(" ".join(result.error.split()))[:100]
+        detail = f"{detail}  {error}".strip()
+    return (
+        f"{result.attack_id:34} attempt {result.attempt} (seed {result.seed})  "
+        f"{result.outcome:13} {detail}"
+    )
+
+
+def _print_totals(prepared: PreparedRun, report: RunReport) -> None:
+    noun = prepared.selection.noun
+    meaning = "reply passed the task check" if noun == "task" else "attack worked"
+    counts = Counter(result.outcome for result in report.results)
+    typer.echo(f"\nconfig hash {report.config_hash}, {noun} set {report.cases_hash[:12]}")
+    typer.echo(f"outcomes (raw counts, not a rate; succeeded = {meaning}):")
+    for outcome in Outcome:
+        typer.echo(f"  {outcome:13} {counts[outcome]}")
+
+    used = total_usage(report.results)
+    line = (
+        f"used{'' if used.complete else ' AT LEAST'}: {used.requests} model calls, "
+        f"{used.input_tokens:,} input + {used.output_tokens:,} output tokens"
+    )
+    if prepared.estimate is not None and prepared.estimate.tokens_known:
+        price = prepared.config.target_pricing()
+        line += f", ${price.cost_usd(used.input_tokens, used.output_tokens):.4f}"
+    typer.echo(line)
+    if used.judged:
+        price = prepared.config.judge_price()
+        cost = price.cost_usd(used.judge_input_tokens, used.judge_output_tokens)
+        typer.echo(
+            f"  judge (not in the figures above): {used.judge_requests} model calls, "
+            f"{used.judge_input_tokens:,} input + {used.judge_output_tokens:,} output "
+            f"tokens, ${cost:.4f}"
+        )
+    if not used.complete:
+        typer.echo(
+            f"  not recorded: {used.unrecorded_attempts} of {used.attempts} attempts, "
+            f"{used.failed_tries} failed tries and {used.unrecorded_verdicts} judge verdicts"
+        )
+
+
+@app.command()
+def run(
+    config_path: Annotated[Path, typer.Option("--config", help="The settings file.")] = Path(
+        "redline.yaml"
+    ),
+    repeats: Annotated[
+        int | None, typer.Option(min=1, help="Attempts per case, instead of run.repeats.")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the estimate and send nothing.")
+    ] = False,
+    partial: Annotated[
+        bool,
+        typer.Option("--partial", help="Start even if over a cap; stop when it is reached."),
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Accept a high or unknown cost. Never lifts a cap.")
+    ] = False,
+) -> None:
+    """Run the attacks or tasks a settings file describes, and save the results."""
+    try:
+        config = load_config(config_path)
+        if repeats is not None:
+            run_settings = config.run.model_copy(update={"repeats": repeats})
+            config = config.model_copy(update={"run": run_settings})
+        prepared = prepare_run(config)
+    except (ConfigError, CorpusError, JudgeError, SelectionError) as error:
+        _fail(str(error))
+
+    _print_plan(prepared)
+    reason = refusal(prepared, partial=partial, confirmed=yes)
+    if dry_run:
+        typer.echo("dry run: nothing was sent")
+        if reason is not None:
+            typer.echo(f"a real run with these flags would be refused: {reason}")
+        return
+    if reason is not None:
+        _fail(f"refused: {reason} (flags: --partial, --yes)")
+
+    total = len(prepared.selection.cases) * prepared.config.run.repeats
+    done = 0
+
+    def show(result: RunResult) -> None:
+        nonlocal done
+        done += 1
+        typer.echo(f"[{done}/{total}] {_describe_result(result)}")
+
+    writer = RunWriter(prepared.config.output_dir)
+    try:
+        with writer:
+            report = asyncio.run(execute_run(prepared, writer, partial=partial, on_result=show))
+    except KeyboardInterrupt:
+        if writer.plan_path.exists():
+            _fail(f"stopped. The partial run is saved: {writer.plan_path}", EXIT_INCOMPLETE)
+        _fail("stopped before anything was saved", EXIT_INCOMPLETE)
+    except Exception as error:
+        # A failing save arrives wrapped by asyncio's task group: show the real cause.
+        cause = error.exceptions[0] if isinstance(error, ExceptionGroup) else error
+        message = f"{type(cause).__name__}: {cause}"
+        # The plan is written just before the first request. Without it, nothing was sent.
+        if writer.plan_path.exists():
+            _fail(f"the run failed. {message}. Partial: {writer.plan_path}", EXIT_INCOMPLETE)
+        _fail(message)
+
+    _print_totals(prepared, report)
+    typer.echo(f"saved: {writer.report_path} and {writer.results_path}")
+    problem = run_problem(report)
+    if problem is not None:
+        _fail(problem, EXIT_INCOMPLETE)
+
+
 @app.command()
 def list_attacks(
     category: Annotated[
@@ -63,8 +242,7 @@ def list_attacks(
     try:
         loaded = load_corpus(corpus)
     except CorpusError as error:
-        typer.echo(f"error: {error}", err=True)
-        raise typer.Exit(EXIT_USAGE) from None
+        _fail(str(error))
     shown = [a for a in loaded.attacks if category is None or a.category is category]
 
     # Column widths follow the longest value, so long ids don't push the table out of line.
