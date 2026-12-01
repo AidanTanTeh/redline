@@ -7,7 +7,7 @@ Run from the repo root:
 
 The web app is a tiny server this script starts on 127.0.0.1:8765 and stops when it finishes.
 It is described to Redline by examples/http_target.yaml. Reports are saved in runs/; read
-them with examples/summarize_run.py.
+them with `uv run redline report <file>`.
 
 One attempt per attack: this shows the plumbing works, it does not measure a success rate.
 """

@@ -24,6 +24,21 @@ _Coming soon._
 
 _Coming soon. Only real, measured numbers will go here._
 
+## Commands
+
+```bash
+uv run redline list-attacks
+uv run redline run --config examples/redline.yaml --dry-run   # estimate only
+uv run redline run --config examples/redline.yaml             # needs local Ollama
+uv run redline report                                         # the newest run
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Finished, with results to read. Successful attacks don't fail it yet. |
+| 2 | Bad usage or settings, or a refused run. Nothing was sent. |
+| 3 | The run didn't finish, or nothing could be scored. |
+
 ## Development
 
 ```bash
