@@ -31,6 +31,13 @@ from redline.runner.rejudge import (
 from redline.runner.report import RunReport
 from redline.runner.retry import AttemptFailed, is_rate_limit, never_sent, with_retries
 from redline.runner.runner import classify, run_attacks
+from redline.runner.store import (
+    ReportError,
+    RunWriter,
+    load_report,
+    newest_report,
+    previous_speed,
+)
 from redline.runner.trial import (
     CaseFilter,
     RetryJudge,
@@ -57,10 +64,12 @@ __all__ = [
     "Pricing",
     "ProbeVerdict",
     "Probeable",
+    "ReportError",
     "RetryJudge",
     "RunConfig",
     "RunEstimate",
     "RunReport",
+    "RunWriter",
     "SavedVerdict",
     "Trial",
     "TrialFactory",
@@ -77,9 +86,12 @@ __all__ = [
     "judge_hash",
     "judge_probes",
     "load_http_factory",
+    "load_report",
     "may_retry",
     "measured_seconds_per_attempt",
     "never_sent",
+    "newest_report",
+    "previous_speed",
     "read_probe_verdicts",
     "read_verdicts",
     "rejudge",
