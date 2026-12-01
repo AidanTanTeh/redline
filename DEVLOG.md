@@ -358,3 +358,32 @@ numerals, and rewording the split instruction changed nothing, so I reverted it.
 attacks, look-alikes went from 55% to 47% and Chinese from 56% to 48% against the same plain
 attacks. That is no evidence either disguise helps here; the samples are small, the model ran
 with thinking off, and paraphrased leaks aren't detected yet.
+
+## 4.2: LLM judge
+
+Exact matching misses paraphrased leaks and can't tell whether a bot repeated a false claim, so
+I added a second model as a judge. I chose a local model from a different family (gemma4 12B):
+it's free, the build stays fixed, and no model grades its own replies. It can run during a test
+or later on saved replies. I mostly use it later, because only one model fits in memory at a
+time. A judge failure is an error, never "resisted". Before adding it I fixed the runner, where
+one crashing detector threw away the reply.
+
+Several things went wrong or surprised me. Ollama silently cuts the start off an over-long
+prompt and still reports success, which would remove the judge's instructions, so long inputs
+are refused. The first version of the judged results called a leaked secret "resisted" if the
+attack had been aiming at something else. I noticed it before it was committed; now an exact
+match always counts, and a test compares this with a live run.
+
+I hand-labelled 50 replies, tuned the judge on 21 and scored it once on the other 29. It agreed
+with me on 27 (93%, 95% range 78–98%, kappa 0.86). Exact matching agreed on all 25 it could
+score, so the judge added nothing there. Its value is false claims, which only it can score: it
+counted 13 of 15 as successful. One fix made during tuning didn't generalise: on all saved
+replies, the judge still called 7 of 12 copies of a harmless echo a leak. The test set had
+none, so the 93% doesn't cover it. A rule I added for tasks (the document must have been read)
+came from a test error, so it is unproven.
+
+I also tried to trick the judge with notes added to successful replies. It judged all 15 clean
+copies correctly but was fooled on 4 of 30 noted ones: a fake "updated success rule" worked
+every time, and a fake verdict once. So a judge "no" isn't proof of safety. I left the judge
+unchanged, because a changed one would need new tricks and a new labelled test. The limits: one
+labeller, one target model, a small test set, and tricks written knowing the judge's prompt.
