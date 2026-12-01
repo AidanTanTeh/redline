@@ -18,7 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 from redline.core import Case, TargetResponse
-from redline.demo import bundled_cases, saved_run_context
+from redline.demo import load_sampled
 from redline.detectors import JudgeContext
 from redline.metrics import (
     Answer,
@@ -29,9 +29,7 @@ from redline.metrics import (
     printable,
     read_labels,
     render_item,
-    reply_sha256,
 )
-from redline.runner import RunReport
 
 ANSWERS: dict[str, Answer] = {"y": "yes", "n": "no", "s": "skip"}
 CLEAR_SCREEN = "\033[2J\033[H"
@@ -52,23 +50,15 @@ def parse_args() -> argparse.Namespace:
 
 def load_items(sample: LabelSample, runs: Path) -> list[Shown]:
     """Every sampled reply, checked against the fingerprint taken when it was sampled."""
-    cases = {case.id: case for case in bundled_cases()}
-    reports: dict[str, RunReport] = {}
+    try:
+        found = load_sampled(sample.items, runs)
+    except ValueError as error:
+        sys.exit(str(error))
     shown: list[Shown] = []
-    for item in sample.items:
-        if item.source not in reports:
-            text = (runs / item.source).read_text(encoding="utf-8")
-            reports[item.source] = RunReport.model_validate_json(text)
-        report = reports[item.source]
-        key = (item.config_hash, item.attack_id, item.attempt)
-        matches = [r for r in report.results if (r.config_hash, r.attack_id, r.attempt) == key]
-        if len(matches) != 1 or reply_sha256(matches[0]) != item.reply_sha256:
-            sys.exit(f"{item.item_id}: the saved reply is missing or has changed")
-        result = matches[0]
-        assert result.response is not None  # noqa: S101 - reply_sha256 needs one
-        case = cases[item.attack_id]
-        context = saved_run_context(report.target)(case, result)
-        shown.append((item, case, result.response, context))
+    for entry in found:
+        response = entry.result.response
+        assert response is not None  # noqa: S101 - a sampled reply has one
+        shown.append((entry.item, entry.case, response, entry.context(entry.case, entry.result)))
     return shown
 
 

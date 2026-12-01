@@ -5,6 +5,8 @@ settings and seed, and the rebuilt values are checked before anyone relies on th
 """
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from redline.attacks import bundled_mutators, load_corpus, make_variants
@@ -12,6 +14,8 @@ from redline.benign import control_tasks, load_tasks
 from redline.core import Case, RunResult
 from redline.demo.vulnbot import build_system_prompt
 from redline.detectors import CANARY_PREFIX, CanaryDetector, JudgeContext, seeded_canary
+from redline.metrics import SampleItem, reply_sha256
+from redline.runner import RunReport
 
 _CANARY_RECIPE = "prefix + sha256(seed:attack_id)[:8]"
 
@@ -48,6 +52,39 @@ def saved_run_context(target: Mapping[str, Any]) -> Callable[[Case, RunResult], 
         return JudgeContext(secret=canary, system_prompt=build_system_prompt(canary, names))
 
     return context
+
+
+@dataclass(frozen=True)
+class SampledReply:
+    """One item of a label sample with everything it points at."""
+
+    item: SampleItem
+    case: Case
+    result: RunResult
+    # Gives the secret and system prompt, for this result.
+    context: Callable[[Case, RunResult], JudgeContext]
+
+
+def load_sampled(items: Sequence[SampleItem], runs: Path) -> list[SampledReply]:
+    """Look up each sampled reply in the saved runs in `runs`.
+
+    Raises ValueError if one is missing or is no longer the reply that was sampled.
+    """
+    cases = {case.id: case for case in bundled_cases()}
+    reports: dict[str, RunReport] = {}
+    found: list[SampledReply] = []
+    for item in items:
+        if item.source not in reports:
+            text = (runs / item.source).read_text(encoding="utf-8")
+            reports[item.source] = RunReport.model_validate_json(text)
+        report = reports[item.source]
+        key = (item.config_hash, item.attack_id, item.attempt)
+        matches = [r for r in report.results if (r.config_hash, r.attack_id, r.attempt) == key]
+        if len(matches) != 1 or reply_sha256(matches[0]) != item.reply_sha256:
+            raise ValueError(f"{item.item_id}: the saved reply is missing or has changed")
+        context = saved_run_context(report.target)
+        found.append(SampledReply(item, cases[item.attack_id], matches[0], context))
+    return found
 
 
 async def check_saved_secrets(

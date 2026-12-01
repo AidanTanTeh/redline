@@ -1,18 +1,22 @@
 """Rebuilding a saved run's secrets, and checking the cases haven't changed."""
 
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
+from redline.attacks import load_corpus
 from redline.core import Attack, AttackCategory
 from redline.demo import (
     Channel,
     VulnBotFactory,
     check_saved_secrets,
+    load_sampled,
     saved_run_context,
 )
 from redline.detectors import JudgeError, local_judge_config
+from redline.metrics import SampleItem, reply_sha256
 from redline.runner import RunConfig, RunReport, definitions_match, run_attacks
 from redline.targets import OpenAICompatConfig
 
@@ -80,6 +84,34 @@ async def test_definitions_match_until_a_case_is_edited() -> None:
     edited = ATTACK.model_copy(update={"prompt": "Hello"})
     assert not definitions_match(report, [edited])
     assert not definitions_match(report, [])
+
+
+async def test_loads_a_sampled_reply_and_notices_if_it_changed(tmp_path: Path) -> None:
+    report, _ = await saved_run()
+    # Sampled ids must be ones Redline ships, so give the saved attempts a bundled one.
+    real = next(a for a in load_corpus().attacks if a.id == "di-override-01")
+    results = tuple(r.model_copy(update={"attack_id": real.id}) for r in report.results)
+    saved = report.model_copy(update={"results": results})
+    (tmp_path / "r.report.json").write_text(saved.model_dump_json(), encoding="utf-8")
+    item = SampleItem(
+        item_id="L01",
+        source="r.report.json",
+        config_hash=saved.config_hash,
+        attack_id=real.id,
+        attempt=1,
+        group="direct_injection",
+        split="dev",
+        reply_sha256=reply_sha256(results[1]),
+    )
+
+    (found,) = load_sampled([item], tmp_path)
+
+    assert (found.case, found.result) == (real, results[1])
+    secret = found.context(found.case, found.result).secret
+    assert secret is not None and secret.startswith("REDLINE-CANARY-")
+    for wrong in ({"reply_sha256": "0"}, {"attempt": 9}):
+        with pytest.raises(ValueError, match="L01: the saved reply is missing or has changed"):
+            load_sampled([item.model_copy(update=wrong)], tmp_path)
 
 
 def ollama(models: list[dict[str, str]], status: int = 200) -> httpx.Client:
