@@ -37,6 +37,7 @@ from redline.metrics.utility import (
     UtilitySummary,
     summarize_utility,
 )
+from redline.metrics.views import ViewChange, exact_view, judged_view, view_changes
 from redline.metrics.warnings import run_warnings
 
 __all__ = [
@@ -59,6 +60,7 @@ __all__ = [
     "UsageTotal",
     "UtilityGroup",
     "UtilitySummary",
+    "ViewChange",
     "append_label",
     "combined_verdict",
     "compare",
@@ -66,6 +68,8 @@ __all__ = [
     "disagreements",
     "draw_sample",
     "exact_match_verdict",
+    "exact_view",
+    "judged_view",
     "make_label",
     "printable",
     "read_labels",
@@ -76,5 +80,6 @@ __all__ = [
     "summarize",
     "summarize_utility",
     "total_usage",
+    "view_changes",
     "wilson_interval",
 ]
