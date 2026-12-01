@@ -1,5 +1,6 @@
 """Redline runner: run attacks against a target and label what happened."""
 
+from redline.core.yaml_files import ConfigError
 from redline.runner.app_factory import DocumentDelivery, FunctionFactory, HttpFactory
 from redline.runner.budget import Budget, BudgetExceeded
 from redline.runner.cost import (
@@ -12,7 +13,7 @@ from redline.runner.cost import (
     judge_estimate,
     measured_seconds_per_attempt,
 )
-from redline.runner.http_config import ConfigError, HttpAppConfig, load_http_factory
+from redline.runner.http_config import HttpAppConfig, load_http_factory
 from redline.runner.probes import (
     Probeable,
     ProbeVerdict,
