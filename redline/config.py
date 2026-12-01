@@ -1,5 +1,6 @@
 """`redline.yaml`: what to test and how, as validated objects. Library code, used by the CLI."""
 
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -16,6 +17,9 @@ from redline.targets import OpenAICompatConfig, RateLimiter, is_local_url
 
 # Keeps rejected values (possibly real keys) out of error messages.
 _SETTINGS = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+
+_ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,63}")
 
 
 def _local_settings() -> dict[str, Any]:
@@ -95,6 +99,23 @@ class RedlineConfig(RedlineModel):
     judge_pricing: Pricing | None = None
     # Relative to the folder the command is run from.
     output_dir: Path = Path("runs")
+
+    @model_validator(mode="after")
+    def _key_settings_name_variables(self) -> Self:
+        # A key pasted here by mistake would be printed by the "variable is not set" error.
+        judge = self.app.judge
+        named = {
+            "app.api_key_env": (self.app.api_key_env if isinstance(self.app, VulnBotApp) else None),
+            "app.judge.api_key_env": None if judge is None else judge.api_key_env,
+        }
+        for setting, name in named.items():
+            if name is not None and not _ENV_NAME.fullmatch(name):
+                # Names the setting only, never what was put in it.
+                raise ValueError(
+                    f"{setting} must be the NAME of an environment variable, in capitals "
+                    "(like GEMINI_API_KEY), not the key itself"
+                )
+        return self
 
     @model_validator(mode="after")
     def _paid_models_have_prices(self) -> Self:

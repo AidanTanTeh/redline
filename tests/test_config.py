@@ -128,6 +128,9 @@ def test_settings_that_clash_are_reported_when_building(tmp_path: Path) -> None:
         MINIMAL + "  base_url: https://user:abc123secret@localhost/v1\n",
         MINIMAL + "  temperature: abc123secret\n",
         HTTP + "  max_calls_per_attempt: abc123secret\n",
+        # A key pasted where a variable's name belongs.
+        MINIMAL + "  api_key_env: abc123secret\n",
+        MINIMAL + "  judge: {api_key_env: abc123secret}\n",
     ],
 )
 def test_errors_never_quote_a_value(tmp_path: Path, text: str) -> None:
