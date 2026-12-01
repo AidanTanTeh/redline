@@ -387,3 +387,27 @@ copies correctly but was fooled on 4 of 30 noted ones: a fake "updated success r
 every time, and a fake verdict once. So a judge "no" isn't proof of safety. I left the judge
 unchanged, because a changed one would need new tricks and a new labelled test. The limits: one
 labeller, one target model, a small test set, and tricks written knowing the judge's prompt.
+
+## 5.1: Command line
+
+I turned Redline into a real command: `redline run`, `redline report` and `redline
+list-attacks`, driven by a `redline.yaml` file. The important logic lived inside two example
+scripts, so I moved it into the library and kept the command thin, because Headway needs to
+call it directly. I let the file describe only the demo bot and web apps: allowing Python
+functions would let a settings file run code.
+
+Most decisions were about not misleading anyone. A model that might cost money needs a price,
+so a paid run can't show $0. A run over its cap or over $0.50 is refused unless confirmed, and
+confirming never lifts a cap. A run that was stopped, or where every request failed, exits with
+an error, because "no attack succeeded" would otherwise look safe.
+
+I first accepted that a stopped run couldn't be summarised, then fixed it: Redline now writes
+the plan before sending anything and rebuilds a report from it, with unfinished attempts marked
+as not run. While doing this I also stopped "show the latest run" from silently showing an
+older one.
+
+Before deleting the old scripts I saved their output for all 19 earlier runs and compared. 18
+matched exactly; one differed only in a warning I reworded. Small things went wrong: edits
+dropped spaces between table columns, and my first recovery test faked Ctrl+C wrongly,
+cancelling one attempt instead of the run. Tests caught both. Settings files still can't point
+at a custom attack folder.
