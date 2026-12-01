@@ -51,6 +51,11 @@ _SECRET_FIELD_NAMES = frozenset(
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
+def is_local_url(url: str) -> bool:
+    """True only if the address is this machine."""
+    return httpx.URL(url).host in _LOCAL_HOSTS
+
+
 def _names_a_secret(name: str) -> bool:
     return name.casefold().replace("-", "").replace("_", "") in _SECRET_FIELD_NAMES
 
@@ -107,7 +112,7 @@ class HttpTemplateConfig(RedlineModel):
             raise ValueError("url must be a full http or https address")
         if url.userinfo:
             raise ValueError("don't put a username or password in the url; use a header")
-        if url.host not in _LOCAL_HOSTS and not self.authorized:
+        if not is_local_url(self.url) and not self.authorized:
             raise ValueError(
                 f"{url.host} is not this machine. Only test systems you own or are "
                 "authorised to test, and then set authorized: true"

@@ -71,10 +71,15 @@ def read_config_yaml[M: BaseModel](path: Path, model: type[M]) -> M:
 def _format_errors(exc: ValidationError) -> str:
     # Each error has a location like ("attacks", 2, "catgory") and a message. The location is
     # empty when the whole file is wrong (e.g. an empty file), so say that instead of ": ...".
-    return "; ".join(
-        f"{'.'.join(str(part) for part in err['loc']) or '(whole file)'}: {err['msg']}"
-        for err in exc.errors()
-    )
+    problems: list[str] = []
+    for err in exc.errors():
+        message = err["msg"]
+        if err["type"] == "union_tag_invalid":
+            # Pydantic's own message repeats the value it was given.
+            message = f"unknown type; expected one of {err['ctx']['expected_tags']}"
+        where = ".".join(str(part) for part in err["loc"]) or "(whole file)"
+        problems.append(f"{where}: {message}")
+    return "; ".join(problems)
 
 
 def read_yaml_dir[F: BaseModel, C: Case](
