@@ -1,5 +1,13 @@
 """Redline metrics: turn run results into rates, with their uncertainty."""
 
+from redline.metrics.agreement import (
+    Agreement,
+    Rating,
+    combined_verdict,
+    compare,
+    disagreements,
+    exact_match_verdict,
+)
 from redline.metrics.asr import AsrSummary, AttackStats, CategoryStats, GroupStats, summarize
 from redline.metrics.labels import (
     Answer,
@@ -32,6 +40,7 @@ from redline.metrics.utility import (
 from redline.metrics.warnings import run_warnings
 
 __all__ = [
+    "Agreement",
     "Answer",
     "AsrSummary",
     "AttackStats",
@@ -44,14 +53,19 @@ __all__ = [
     "Label",
     "LabelSample",
     "MutatorComparison",
+    "Rating",
     "SampleItem",
     "TaskStats",
     "UsageTotal",
     "UtilityGroup",
     "UtilitySummary",
     "append_label",
+    "combined_verdict",
+    "compare",
     "compare_mutators",
+    "disagreements",
     "draw_sample",
+    "exact_match_verdict",
     "make_label",
     "printable",
     "read_labels",
