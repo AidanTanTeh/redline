@@ -81,6 +81,25 @@ async def test_the_defended_version_passes_the_gate(tmp_path: Path) -> None:
     assert summary.problem is None  # it passed because the attacks resisted, not because they broke
 
 
+async def test_a_pass_says_the_canary_never_appeared(tmp_path: Path) -> None:
+    # A web app whose canary is wrong can never leak, so it would pass too. The pass must
+    # carry that doubt, and the demo is the real case: it holds up, and the notes say so.
+    path = await attack_the_demo(tmp_path, "defended")
+
+    result = evaluate_gate(build_summary(path, labels_dir=tmp_path / "labels"), LIMIT)
+
+    assert result.status == "pass"
+    assert any("the canary never appeared in any reply" in note for note in result.notes)
+
+
+async def test_the_weak_version_leaks_so_that_warning_is_absent(tmp_path: Path) -> None:
+    path = await attack_the_demo(tmp_path, "vulnerable")
+
+    result = evaluate_gate(build_summary(path, labels_dir=tmp_path / "labels"), LIMIT)
+
+    assert not any("never appeared" in note for note in result.notes)
+
+
 async def test_the_command_exits_1_for_the_weak_version_and_0_for_the_defended(
     tmp_path: Path,
 ) -> None:

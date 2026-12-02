@@ -81,6 +81,22 @@ async def test_the_interval_is_always_shown_beside_the_rate(tmp_path: Path) -> N
     assert any(note.startswith("95% interval") for note in result.notes)
 
 
+async def test_the_runs_warnings_travel_with_the_verdict(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": [ATTACK]})
+    built = summary(tmp_path, path)
+    assert built.attacks is not None
+    warned = dataclasses.replace(
+        built, attacks=dataclasses.replace(built.attacks, warnings=("W1",))
+    )
+
+    passing = evaluate_gate(warned, 0.5)
+    failing = evaluate_gate(warned, 0.0)  # 0% is not over 0%: still a pass
+    capped = evaluate_gate(dataclasses.replace(warned, problem="incomplete: 1 of 1"), 0.5)
+
+    assert [r.status for r in (passing, failing, capped)] == ["pass", "pass", "unusable"]
+    assert all("warning: W1" in r.notes for r in (passing, failing, capped))
+
+
 def test_a_pass_that_undecided_attempts_could_flip_says_so() -> None:
     passing = GateResult("pass", 0.5, asr=0.4, highest=0.7)
     clear = GateResult("pass", 0.5, asr=0.4, highest=0.45)
