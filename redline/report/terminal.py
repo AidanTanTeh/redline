@@ -19,7 +19,7 @@ from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from redline.core import Outcome
+from redline.core import OWASP_LLM_2026, Attack, Outcome
 from redline.metrics import (
     GroupStats,
     Interval,
@@ -336,6 +336,37 @@ def summary_parts(summary: RunSummary) -> list[RenderableType]:
             )
             parts += judged_section(judged)
     return parts
+
+
+def attack_list_table(attacks: Sequence[Attack]) -> Table:
+    """The attacks, one per row. Ids never wrap; categories and names fold if space is short."""
+    table = Table(show_edge=True, header_style="bold")
+    # Only the id is no_wrap. Tried at width 80: also giving the other columns a minimum width
+    # made the table wider than the screen, and Rich silently cut off its right edge.
+    table.add_column("id", overflow="fold", no_wrap=True)
+    table.add_column("category", overflow="fold")
+    table.add_column("OWASP", overflow="fold")
+    table.add_column("needs", overflow="fold")
+    table.add_column("name", overflow="fold")
+    for attack in attacks:
+        needs = "judge" if attack.needs_judge else "tools" if attack.needs_tools else "-"
+        table.add_row(
+            _safe(attack.id),
+            _safe(attack.category),
+            _safe(OWASP_LLM_2026[attack.category]),
+            needs,
+            _safe(attack.name),  # a custom corpus is someone else's text
+        )
+    return table
+
+
+def print_attack_list(
+    attacks: Sequence[Attack], *, total: int, corpus_hash: str, console: Console | None = None
+) -> None:
+    """Print the attack table and a line saying how many of the corpus are shown."""
+    out = console or Console(highlight=False, emoji=False)
+    out.print(attack_list_table(attacks))
+    out.print(Text(f"{len(attacks)} of {total} attacks, corpus {printable(corpus_hash[:12])}"))
 
 
 def print_summary(summary: RunSummary, console: Console | None = None) -> None:

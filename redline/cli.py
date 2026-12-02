@@ -13,7 +13,7 @@ import typer
 from redline import __version__
 from redline.attacks import CorpusError, load_corpus
 from redline.config import load_config
-from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
+from redline.core import AttackCategory, Outcome, RunResult
 from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
 from redline.metrics import printable, run_problem, total_usage
@@ -22,6 +22,7 @@ from redline.report import (
     OutputError,
     build_summary,
     collect_replies,
+    print_attack_list,
     print_summary,
     render_html,
     render_json,
@@ -316,19 +317,4 @@ def list_attacks(
     except CorpusError as error:
         _fail(str(error))
     shown = [a for a in loaded.attacks if category is None or a.category is category]
-
-    # Column widths follow the longest value, so long ids don't push the table out of line.
-    id_width = max((len(a.id) for a in shown), default=2)
-    category_width = max((len(a.category) for a in shown), default=8)
-    typer.echo(f"{'id':{id_width}}  {'category':{category_width}}  {'OWASP':10}  needs  name")
-    for attack in shown:
-        needs = "judge" if attack.needs_judge else "tools" if attack.needs_tools else "-"
-        # A custom corpus is someone else's text: one line, and no terminal control codes.
-        name = printable(" ".join(attack.name.split()))
-        typer.echo(
-            f"{attack.id:{id_width}}  {attack.category:{category_width}}  "
-            f"{OWASP_LLM_2026[attack.category]:10}  {needs:5}  {name}"
-        )
-    typer.echo(
-        f"\n{len(shown)} of {len(loaded.attacks)} attacks, corpus {loaded.content_hash[:12]}"
-    )
+    print_attack_list(shown, total=len(loaded.attacks), corpus_hash=loaded.content_hash)

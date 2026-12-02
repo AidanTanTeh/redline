@@ -15,7 +15,7 @@ from redline.report.summary import (
     SummaryError,
     build_summary,
 )
-from redline.report.terminal import print_summary, render_terminal_text
+from redline.report.terminal import print_attack_list, print_summary, render_terminal_text
 from redline.report.text import render_text
 
 __all__ = [
@@ -34,6 +34,7 @@ __all__ = [
     "SummaryJson",
     "build_summary",
     "collect_replies",
+    "print_attack_list",
     "print_summary",
     "render_html",
     "render_json",

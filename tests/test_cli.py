@@ -31,21 +31,20 @@ def test_lists_every_bundled_attack() -> None:
     result = runner.invoke(app, ["list-attacks"])
 
     assert result.exit_code == 0
-    listed = {line.split()[0] for line in result.stdout.splitlines() if line}
-    assert {attack.id for attack in corpus.attacks} <= listed
+    assert all(attack.id in result.stdout for attack in corpus.attacks)
     assert f"{len(corpus.attacks)} of {len(corpus.attacks)} attacks" in result.stdout
     assert corpus.content_hash[:12] in result.stdout
 
 
-def test_columns_line_up_under_their_headings() -> None:
-    result = runner.invoke(app, ["list-attacks"])
+def test_the_table_fits_80_columns_and_loses_nothing() -> None:
+    # Outside a terminal Rich assumes 80 columns. Once the table was wider than that and Rich
+    # silently cut off its right edge, so check the edge is still there.
+    result = runner.invoke(app, ["list-attacks"], env={"COLUMNS": "80"})
 
-    header, *lines = result.stdout.splitlines()
-    rows = lines[: lines.index("")]  # the summary line comes after a blank one
-    for heading in ("category", "OWASP", "needs", "name"):
-        start = header.index(heading)
-        # Each column starts exactly there, with a gap before it.
-        assert all(row[start - 2 : start] == "  " and row[start] != " " for row in rows), heading
+    lines = result.stdout.splitlines()
+    table = lines[: lines.index(next(line for line in lines if line.startswith("└")))]
+    assert max(len(line) for line in lines) <= 80
+    assert table[0].endswith("┓") and all(line[-1] in "┃│┩" for line in table[1:])
 
 
 def test_category_filter() -> None:
@@ -72,7 +71,8 @@ def test_missing_corpus_folder_is_a_usage_error(tmp_path: Path) -> None:
 def test_brackets_in_a_name_are_printed_as_written(tmp_path: Path) -> None:
     (tmp_path / "a.yaml").write_text(BRACKETS, encoding="utf-8")
 
-    result = runner.invoke(app, ["list-attacks", "--corpus", str(tmp_path)])
+    # Wide, so the name sits on one line of the table.
+    result = runner.invoke(app, ["list-attacks", "--corpus", str(tmp_path)], env={"COLUMNS": "200"})
 
     assert result.exit_code == 0
     assert "Name with [bold]brackets[/bold]" in result.stdout
@@ -83,7 +83,7 @@ def test_control_codes_and_newlines_in_a_name_are_neutralised(tmp_path: Path) ->
     text = BRACKETS.replace("Name with [bold]brackets[/bold]", r"clear\e[2J\nfake row")
     (tmp_path / "a.yaml").write_text(text, encoding="utf-8")
 
-    result = runner.invoke(app, ["list-attacks", "--corpus", str(tmp_path)])
+    result = runner.invoke(app, ["list-attacks", "--corpus", str(tmp_path)], env={"COLUMNS": "200"})
 
     assert result.exit_code == 0
     assert "\x1b" not in result.stdout
