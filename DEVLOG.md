@@ -411,3 +411,29 @@ matched exactly; one differed only in a warning I reworded. Small things went wr
 dropped spaces between table columns, and my first recovery test faked Ctrl+C wrongly,
 cancelling one attempt instead of the run. Tests caught both. Settings files still can't point
 at a custom attack folder.
+
+## 5.2: Reports
+
+`redline report` can now write the same run summary as JSON (for programs), JUnit XML (for CI),
+HTML (to read or share) and Rich tables in the terminal. All four read one `RunSummary`, so a
+figure can't differ between formats. Replies and judge reasons stay out of files unless you pass
+`--include-replies` (HTML only), because a reply can contain a secret. A run that can't be
+trusted shows up as an `error` in JUnit, a `problem` in JSON and a red banner in HTML and the
+terminal, so a broken run never looks like a pass. Reports also record the Redline version and
+a hash of its code, since the config hash can't see code changes.
+
+Several things surprised me. With no terminal, Rich assumes 80 columns and cuts cells to
+`28%…`, so I split the 12-column table into a rates table and a counts table. Later Rich also
+silently cropped the right edge of the `list-attacks` table when I gave columns a minimum
+width; I only noticed because the corner character was missing, so there is now a test for the
+edge. My first width test passed while checking nothing, because an empty line counts as "in"
+any string. Python's XML writer happily writes control characters that make the file
+unreadable. GitHub shows no JUnit natively, so 5.3 needs a job summary or an action. I broke my
+own rule once by patching a file with `sed`. My first narrow HTML screenshot looked broken but
+was a headless Chrome minimum-width artifact, and the HTML headline read wrongly until I saw it.
+
+Before deleting the old text report I saved its output for all 19 saved runs, then checked
+that every percentage, interval, fraction, token count and outcome-count row appears in the new
+output at width 80. All 19 passed, and `runs/` was byte-identical before and after. The
+commit was blocked once because I had not staged one edited file: pre-commit stashes unstaged
+edits, so it type-checked the old import.
