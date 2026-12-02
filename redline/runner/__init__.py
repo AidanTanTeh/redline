@@ -20,6 +20,7 @@ from redline.runner.probes import (
     judge_probes,
     read_probe_verdicts,
 )
+from redline.runner.provenance import code_fingerprint
 from redline.runner.rejudge import (
     SavedVerdict,
     definitions_match,
@@ -78,6 +79,7 @@ __all__ = [
     "build_http_factory",
     "can_run",
     "classify",
+    "code_fingerprint",
     "config_hash",
     "definitions_match",
     "described_judge_hash",

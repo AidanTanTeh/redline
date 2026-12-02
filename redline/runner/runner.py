@@ -7,10 +7,12 @@ import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 
+from redline import __version__
 from redline.core import Case, DetectionResult, Outcome, RunResult, TargetResponse, Usage
 from redline.detectors import Detector
 from redline.runner.budget import Budget, BudgetExceeded
 from redline.runner.cost import AttemptEstimate, EstimatingFactory, Pricing, estimate_run
+from redline.runner.provenance import code_fingerprint
 from redline.runner.report import RunReport
 from redline.runner.retry import AttemptFailed, with_retries
 from redline.runner.trial import (
@@ -111,6 +113,8 @@ async def run_attacks(
                 target=description,
                 started_at=started_at,
                 finished_at=started_at,
+                redline_version=__version__,
+                code_hash=code_fingerprint(),
             )
         )
     # At most this many attempts are in flight at once.
@@ -143,6 +147,8 @@ async def run_attacks(
         target=description,
         started_at=started_at,
         finished_at=datetime.now(UTC),
+        redline_version=__version__,
+        code_hash=code_fingerprint(),
     )
 
 

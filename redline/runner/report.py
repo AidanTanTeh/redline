@@ -3,6 +3,8 @@
 from datetime import datetime
 from typing import Any
 
+from pydantic import Field
+
 from redline.core import RedlineModel, RunResult
 
 
@@ -18,3 +20,7 @@ class RunReport(RedlineModel):
     target: dict[str, Any]
     started_at: datetime
     finished_at: datetime
+    # Which Redline made it (see `code_fingerprint`). None in reports saved before these
+    # existed. Left out of dumps when None, so an old report re-saves exactly as it was.
+    redline_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    code_hash: str | None = Field(default=None, exclude_if=lambda value: value is None)
