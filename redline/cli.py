@@ -17,7 +17,7 @@ from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
 from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
 from redline.metrics import printable, run_problem, total_usage
-from redline.report import build_summary, render_text
+from redline.report import OutputError, build_summary, render_json, render_text, write_output
 from redline.runner import ReportError, RunReport, RunWriter, newest_run
 from redline.session import PreparedRun, execute_run, prepare_run, refusal
 from redline.suite import SelectionError
@@ -243,6 +243,10 @@ def report(
     labels: Annotated[Path, typer.Option(help="Where hand-label tests of judges are kept.")] = Path(
         "labels"
     ),
+    json_path: Annotated[
+        Path | None,
+        typer.Option("--json", help="Also write the summary here, as JSON for programs."),
+    ] = None,
 ) -> None:
     """Show a saved run's success rates, or utility for a task run. Calls no model."""
     try:
@@ -250,6 +254,12 @@ def report(
     except (CorpusError, ReportError, ValueError) as error:
         _fail(str(error))
     typer.echo(render_text(summary))
+    if json_path is not None:
+        try:
+            write_output(json_path, render_json(summary))
+        except OutputError as error:
+            _fail(str(error))
+        typer.echo(f"\nwrote {printable(str(json_path))}")
 
 
 @app.command()
