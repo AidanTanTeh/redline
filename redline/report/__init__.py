@@ -5,6 +5,7 @@ from redline.report.gate import GateError, GateResult, GateStatus, evaluate_gate
 from redline.report.html import ReplyNote, collect_replies, render_html
 from redline.report.json_report import SummaryJson, render_json, summary_to_json
 from redline.report.junit import JunitError, render_junit
+from redline.report.markdown import render_markdown
 from redline.report.summary import (
     AttackView,
     ControlRow,
@@ -49,6 +50,7 @@ __all__ = [
     "render_html",
     "render_json",
     "render_junit",
+    "render_markdown",
     "render_terminal_text",
     "summary_to_json",
     "write_output",

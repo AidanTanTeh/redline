@@ -31,6 +31,7 @@ from redline.report import (
     render_html,
     render_json,
     render_junit,
+    render_markdown,
     write_output,
 )
 from redline.runner import ReportError, RunReport, RunWriter, newest_run
@@ -272,6 +273,13 @@ def report(
         Path | None,
         typer.Option("--html", help="Also write the summary here, as a page to read or share."),
     ] = None,
+    markdown_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--markdown",
+            help="Also write the summary here, as markdown (a GitHub job summary, a PR comment).",
+        ),
+    ] = None,
     include_replies: Annotated[
         bool,
         typer.Option(
@@ -313,6 +321,8 @@ def report(
             outputs.append((json_path, render_json(summary)))
         if junit_path is not None:
             outputs.append((junit_path, render_junit(summary)))
+        if markdown_path is not None:
+            outputs.append((markdown_path, render_markdown(summary, gate)))
         if html_path is not None:
             replies = collect_replies(chosen, summary) if include_replies else None
             outputs.append((html_path, render_html(summary, replies)))
