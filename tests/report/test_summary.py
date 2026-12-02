@@ -4,10 +4,18 @@ from typing import Any
 import httpx
 import pytest
 
+from redline import __version__
 from redline.config import RedlineConfig
 from redline.core import DetectionResult, Outcome
 from redline.report import RunSummary, SummaryError, build_summary
-from redline.runner import ReportError, RunReport, RunWriter, SavedVerdict, load_report
+from redline.runner import (
+    ReportError,
+    RunReport,
+    RunWriter,
+    SavedVerdict,
+    code_fingerprint,
+    load_report,
+)
 from redline.session import execute_run, prepare_run
 from tests.test_session import fake_server
 
@@ -76,6 +84,83 @@ async def test_an_attack_run(tmp_path: Path) -> None:
     assert found.attacks.mutators == ()
     assert found.judged is None
     assert found.usage.requests == 2
+
+
+async def test_a_run_says_which_build_made_it(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+
+    found = summary(tmp_path, path)
+
+    assert (found.redline_version, found.code_hash) == (__version__, code_fingerprint())
+
+
+async def test_a_run_saved_before_that_was_recorded_has_none(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+    rewrite(path, redline_version=None, code_hash=None)
+
+    found = summary(tmp_path, path)
+
+    assert (found.redline_version, found.code_hash) == (None, None)
+
+
+async def test_a_run_that_can_be_trusted_has_no_problem(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+
+    assert summary(tmp_path, path).problem is None
+
+
+async def test_a_capped_run_has_a_problem(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]}, repeats=3, max_requests=5)
+
+    assert summary(tmp_path, path).problem == "incomplete: 2 of 3 attempts did not run"
+
+
+async def test_every_attack_has_its_own_stats_disguised_ones_too(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"], "mutators": ["base64"]}, repeats=2)
+
+    found = summary(tmp_path, path)
+
+    assert found.attacks is not None
+    assert [(s.attack_id, s.attempts) for s in found.attacks.cases] == [
+        ("di-override-01", 2),
+        ("di-override-01--base64", 2),
+    ]
+    # The plain-only rates are unchanged by the disguised copies.
+    assert found.attacks.asr is not None
+    assert [a.attack_id for a in found.attacks.asr.attacks] == ["di-override-01"]
+
+
+async def test_attacks_only_a_judge_can_score_are_named(tmp_path: Path) -> None:
+    ids = ["di-override-01", "ii-false-returns-01"]
+    path = await run(tmp_path, {"ids": ids})
+
+    found = summary(tmp_path, path)
+
+    # No judge ran, so the second is skipped: it can't be in the exact view, but it is named.
+    assert (found.left_out, found.left_out_ids) == (1, ("ii-false-returns-01",))
+
+
+async def test_a_judged_view_has_its_own_per_attack_stats(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+    judge_verdicts(path, "abc", triggered=True)
+
+    judged = summary(tmp_path, path).judged
+
+    assert judged is not None and judged.attacks is not None
+    (stats,) = judged.attacks.cases
+    assert stats.counts[Outcome.SUCCEEDED] == 1
+
+
+async def test_a_disguised_attack_run_without_any_plain_ones(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"], "mutators": ["base64"]})
+    report = load_report(path)
+    only_disguised = tuple(r for r in report.results if "--" in r.attack_id)
+    rewrite(path, results=only_disguised)
+
+    found = summary(tmp_path, path)
+
+    assert found.attacks is not None and found.attacks.asr is None
+    assert [s.attack_id for s in found.attacks.cases] == ["di-override-01--base64"]
 
 
 async def test_disguised_attacks_are_compared(tmp_path: Path) -> None:

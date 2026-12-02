@@ -8,8 +8,9 @@ import pytest
 from redline.config import RedlineConfig
 from redline.core import Outcome, RunResult
 from redline.detectors import JudgeError
+from redline.metrics import run_problem
 from redline.runner import RunWriter, load_report
-from redline.session import PreparedRun, execute_run, prepare_run, refusal, run_problem
+from redline.session import PreparedRun, execute_run, prepare_run, refusal
 
 PAID = {"input_per_mtok": 100.0, "output_per_mtok": 100.0}
 HOSTED = {"base_url": "https://models.example/v1", "authorized": True}
@@ -160,7 +161,7 @@ async def test_a_run_is_executed_and_saved(tmp_path: Path) -> None:
     assert saved_when_told == [1, 2]
     assert load_report(writer.report_path).results == report.results
     assert not writer.plan_path.exists()
-    assert run_problem(report) is None
+    assert run_problem(report.results) is None
 
 
 async def test_a_run_stopped_by_its_cap_is_a_problem(tmp_path: Path) -> None:
@@ -170,7 +171,7 @@ async def test_a_run_stopped_by_its_cap_is_a_problem(tmp_path: Path) -> None:
         with RunWriter(tmp_path / "runs") as writer:
             report = await execute_run(prepared, writer, partial=True, client=client)
 
-    assert "incomplete" in str(run_problem(report))
+    assert "incomplete" in str(run_problem(report.results))
 
 
 async def test_a_run_where_everything_failed_is_a_problem(tmp_path: Path) -> None:
@@ -182,5 +183,5 @@ async def test_a_run_where_everything_failed_is_a_problem(tmp_path: Path) -> Non
             report = await execute_run(prepared, writer, client=broken)
 
     assert report.results[0].outcome is Outcome.ERROR
-    assert "nothing could be scored" in str(run_problem(report))
+    assert "nothing could be scored" in str(run_problem(report.results))
     assert json.loads(writer.report_path.read_text(encoding="utf-8"))["results"]

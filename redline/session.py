@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import httpx
 
 from redline.config import RedlineConfig
-from redline.core import Outcome, RunResult
+from redline.core import RunResult
 from redline.detectors import JudgeConfig, local_judge_config
 from redline.runner import (
     RunEstimate,
@@ -166,19 +166,3 @@ async def execute_run(
             report = await run(owned)
     writer.save(report)
     return report
-
-
-def run_problem(report: RunReport) -> str | None:
-    """Why a finished run can't be taken at face value, or None.
-
-    A run like this must not pass as a good one: with nothing scored, no attack "succeeded",
-    which would look safe.
-    """
-    total = len(report.results)
-    not_run = sum(r.outcome is Outcome.NOT_RUN for r in report.results)
-    if not_run:
-        return f"incomplete: a cap stopped {not_run} of {total} attempts"
-    scored = (Outcome.SUCCEEDED, Outcome.RESISTED)
-    if not any(r.outcome in scored for r in report.results):
-        return f"nothing could be scored in {total} attempts"
-    return None

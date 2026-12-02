@@ -16,10 +16,10 @@ from redline.config import load_config
 from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
 from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
-from redline.metrics import printable, total_usage
+from redline.metrics import printable, run_problem, total_usage
 from redline.report import build_summary, render_text
 from redline.runner import ReportError, RunReport, RunWriter, newest_run
-from redline.session import PreparedRun, execute_run, prepare_run, refusal, run_problem
+from redline.session import PreparedRun, execute_run, prepare_run, refusal
 from redline.suite import SelectionError
 
 # Exit codes. 1 is kept for "the attack success rate is over the threshold".
@@ -225,7 +225,7 @@ def run(
 
     _print_totals(prepared, report)
     typer.echo(f"saved: {writer.report_path} and {writer.results_path}")
-    problem = run_problem(report)
+    problem = run_problem(report.results)
     if problem is not None:
         _fail(problem, EXIT_INCOMPLETE)
 

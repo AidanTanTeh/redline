@@ -13,13 +13,16 @@ from redline.benign import control_tasks, controls_hash, load_tasks
 from redline.core import Attack, BenignTask, Case, Outcome, RunResult
 from redline.metrics import (
     AsrSummary,
+    AttackStats,
     MutatorComparison,
     UsageTotal,
     UtilitySummary,
+    attack_stats,
     compare_mutators,
     exact_view,
     judged_view,
     leaks_on_judge_only,
+    run_problem,
     run_warnings,
     summarize,
     summarize_utility,
@@ -63,6 +66,8 @@ class AttackView:
     has_results: bool
     # The undisguised attacks. None if the run had none.
     asr: AsrSummary | None
+    # Every attack in this view, disguised ones too, sorted by id.
+    cases: tuple[AttackStats, ...]
     mutators: tuple[MutatorComparison, ...]
     warnings: tuple[str, ...]
 
@@ -127,8 +132,14 @@ class RunSummary:
     files_changed: bool
     # Today's text of the cases that ran doesn't match what was run.
     definitions_differ: bool
-    # Attacks, without a judge: how many attempts only a judge could score.
+    # Why the results can't be taken at face value (see `run_problem`), or None.
+    problem: str | None = None
+    # Which Redline made the run. None for runs saved before this was recorded.
+    redline_version: str | None = None
+    code_hash: str | None = None
+    # Attacks, without a judge: how many attempts only a judge could score, and which attacks.
     left_out: int = 0
+    left_out_ids: tuple[str, ...] = ()
     # Scored by exact checks only. One of these three is set, according to `kind`.
     attacks: AttackView | None = None
     tasks: UtilitySummary | None = None
@@ -182,13 +193,14 @@ def _attack_view(
     judge_saw_system_prompt: bool = False,
 ) -> AttackView:
     if not results:
-        return AttackView(has_results=False, asr=None, mutators=(), warnings=())
+        return AttackView(has_results=False, asr=None, cases=(), mutators=(), warnings=())
     plain_ids = {attack.id for attack in plain_attacks}
     plain = [result for result in results if result.attack_id in plain_ids]
     external = report.target.get("target") in ("python", "http")
     return AttackView(
         has_results=True,
         asr=summarize(plain, plain_attacks) if plain else None,
+        cases=attack_stats(results, {attack.id: attack for attack in attacks}),
         mutators=compare_mutators(results, attacks),
         warnings=run_warnings(
             results,
@@ -302,6 +314,9 @@ def build_summary(
         "usage": total_usage(report.results),
         "not_run": sum(r.outcome is Outcome.NOT_RUN for r in report.results),
         "recovered": path.name.endswith(".plan.json"),
+        "problem": run_problem(report.results),
+        "redline_version": report.redline_version,
+        "code_hash": report.code_hash,
     }
 
     if run_ids <= {attack.id for attack in attacks}:
@@ -313,6 +328,9 @@ def build_summary(
             files_changed=report.cases_hash != corpus.content_hash,
             definitions_differ=_definitions_differ(report, attacks),
             left_out=len(report.results) - len(exact),
+            left_out_ids=tuple(
+                sorted({r.attack_id for r in report.results} - {r.attack_id for r in exact})
+            ),
             attacks=_attack_view(exact, report, corpus.attacks, attacks),
             judged=(
                 None

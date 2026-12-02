@@ -8,7 +8,14 @@ from redline.metrics.agreement import (
     disagreements,
     exact_match_verdict,
 )
-from redline.metrics.asr import AsrSummary, AttackStats, CategoryStats, GroupStats, summarize
+from redline.metrics.asr import (
+    AsrSummary,
+    AttackStats,
+    CategoryStats,
+    GroupStats,
+    attack_stats,
+    summarize,
+)
 from redline.metrics.labels import (
     Answer,
     Label,
@@ -20,6 +27,7 @@ from redline.metrics.labels import (
     rule_sha256,
 )
 from redline.metrics.mutators import MutatorComparison, compare_mutators
+from redline.metrics.problems import run_problem
 from redline.metrics.robustness import RobustnessSummary, Tally, summarize_probes
 from redline.metrics.sampling import (
     DEFAULT_QUOTAS,
@@ -73,6 +81,7 @@ __all__ = [
     "append_label",
     "combined_verdict",
     "compare",
+    "attack_stats",
     "compare_mutators",
     "disagreements",
     "draw_sample",
@@ -86,6 +95,7 @@ __all__ = [
     "render_item",
     "reply_sha256",
     "rule_sha256",
+    "run_problem",
     "run_warnings",
     "summarize",
     "summarize_probes",
