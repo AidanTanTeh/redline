@@ -16,7 +16,6 @@ from redline.report.summary import (
     build_summary,
 )
 from redline.report.terminal import print_attack_list, print_summary, render_terminal_text
-from redline.report.text import render_text
 
 __all__ = [
     "GENERATOR",
@@ -40,7 +39,6 @@ __all__ = [
     "render_json",
     "render_junit",
     "render_terminal_text",
-    "render_text",
     "summary_to_json",
     "write_output",
 ]
