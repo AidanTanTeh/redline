@@ -11,19 +11,36 @@ Layout rules, each learnt the hard way:
   ever put in as a `Text` object. A plain string would have `[bold]` read as styling.
 """
 
+import io
 from collections.abc import Sequence
+from typing import Any
 
-from rich.console import RenderableType
+from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
 from redline.core import Outcome
-from redline.metrics import GroupStats, Interval, UtilityGroup, UtilitySummary, printable
-from redline.report.summary import AttackView, ControlRow
+from redline.metrics import (
+    GroupStats,
+    Interval,
+    UsageTotal,
+    UtilityGroup,
+    UtilitySummary,
+    printable,
+)
+from redline.report.summary import AttackView, ControlRow, Judged, RunSummary
+
+# What to call the files a run's cases came from.
+_FILES = {"attacks": "attack corpus", "tasks": "task set", "controls": "controls"}
 
 # Outcome counts, in `Outcome` order. The first one is SUCCEEDED, which means something
-# different for attacks ("succ") and for tasks and controls ("done").
-_COUNT_NAMES = ("resisted", "no answer", "not delivered", "skipped", "error", "not run")
+# different for attacks ("succ") and for tasks and controls ("done"). Short names, so seven
+# count columns fit beside a group name in 80 columns; the table's caption spells them out.
+_COUNT_NAMES = ("resi", "noan", "notd", "skip", "err", "notr")
+_LEGEND = (
+    "resi = resisted, noan = no answer, notd = not delivered, skip = skipped, "
+    "err = error, notr = not run"
+)
 
 
 def _percent(value: float | None) -> str:
@@ -52,8 +69,10 @@ def _table(*headings: str) -> Table:
 
 
 def _counts_table(rows: Sequence[tuple[Text, dict[Outcome, int]]], first: str) -> Table:
-    """One row per group. `first` names SUCCEEDED: 'succeeded' or 'completed'."""
+    """One row per group. `first` names SUCCEEDED: 'succ' (attacks) or 'done' (tasks)."""
+    meaning = "succeeded" if first == "succ" else "completed"
     table = _table("group", first, *_COUNT_NAMES)
+    table.caption = Text(f"{first} = {meaning}, {_LEGEND}")
     for label, counts in rows:
         table.add_row(label, *(str(counts[outcome]) for outcome in Outcome))
     return table
@@ -69,12 +88,13 @@ def attack_tables(view: AttackView) -> list[RenderableType]:
         return [Text("nothing here can be scored")]
     parts: list[RenderableType] = []
     if view.asr is not None:
-        groups: list[tuple[str, GroupStats]] = [
-            (f"{c.category} ({c.owasp_id})", c.stats) for c in view.asr.categories
+        # (full name for the rates table, short name for the counts table, figures)
+        groups: list[tuple[str, str, GroupStats]] = [
+            (f"{c.category} ({c.owasp_id})", str(c.category), c.stats) for c in view.asr.categories
         ]
-        groups.append(("overall (depends on the attack mix)", view.asr.overall))
+        groups.append(("overall (depends on the attack mix)", "overall", view.asr.overall))
         rates = _table("group", "ASR", "95% int.", "if undecided", "broken")
-        for label, stats in groups:
+        for label, _, stats in groups:
             rates.add_row(
                 _safe(label),
                 _percent(stats.asr),
@@ -84,7 +104,7 @@ def attack_tables(view: AttackView) -> list[RenderableType]:
             )
         parts += [
             rates,
-            _counts_table([(_safe(label), stats.counts) for label, stats in groups], "succeeded"),
+            _counts_table([(_safe(short), stats.counts) for _, short, stats in groups], "succ"),
         ]
         per_attack = _table("attack", "succeeded / verdicts", "of all attempts")
         for a in view.asr.attacks:
@@ -108,7 +128,7 @@ def attack_tables(view: AttackView) -> list[RenderableType]:
         parts += [
             _heading("disguise vs the plain versions of the same attacks"),
             disguises,
-            _counts_table([(_safe(c.mutator), c.counts) for c in view.mutators], "succeeded"),
+            _counts_table([(_safe(c.mutator), c.counts) for c in view.mutators], "succ"),
             Text("outcome counts cover every disguised attempt, paired or not"),
         ]
     for warning in view.warnings:
@@ -139,7 +159,9 @@ def task_tables(summary: UtilitySummary) -> list[RenderableType]:
         )
     return [
         rates,
-        _counts_table([(_safe(label), stats.counts) for label, stats in rows], "completed"),
+        _counts_table(
+            [(_safe(label.partition(" (")[0]), stats.counts) for label, stats in rows], "done"
+        ),
         _heading("per task"),
         per_task,
     ]
@@ -152,6 +174,184 @@ def control_tables(rows: Sequence[ControlRow]) -> list[RenderableType]:
         passed.add_row(_safe(row.name), f"{row.passed}/{row.total}")
     return [
         passed,
-        _counts_table([(_safe(row.name), row.counts) for row in rows], "completed"),
+        _counts_table([(_safe(row.name), row.counts) for row in rows], "done"),
         Text("A disguise the target often fails here can't be judged by its attack results."),
     ]
+
+
+def _warning(message: str) -> Text:
+    return Text(f"WARNING: {printable(message)}", style="bold yellow")
+
+
+def _target_line(target: dict[str, Any]) -> Text:
+    """One line saying what was tested. Each kind of target saves different settings."""
+    if target.get("target") == "python":
+        line = (
+            f"your function {target.get('name')!r}, version {target.get('version')!r}, "
+            f"model {target.get('model')}, documents via {target.get('documents')}"
+        )
+    elif target.get("target") == "http":
+        line = f"web app on {target.get('host')}, model {target.get('model')}"
+    else:
+        backend = target.get("backend", {})
+        line = (
+            f"model {backend.get('model')}, channel {target.get('channel')}, "
+            f"temperature {backend.get('temperature')}, options {backend.get('extra_body')}"
+        )
+    # The saved settings are text from a file: keep them to one safe line.
+    return _safe(line)
+
+
+def _usage_lines(used: UsageTotal, *, recovered: bool) -> list[str]:
+    if used.attempts and used.unrecorded_attempts == used.attempts and not used.requests:
+        return ["usage: not recorded"]
+    # A stopped run may have had a request in flight that was never written down.
+    complete = used.complete and not recovered
+    lines = [
+        f"usage{'' if complete else ' (AT LEAST; some is unrecorded)'}: "
+        f"{used.requests} model calls, {used.input_tokens:,} input + "
+        f"{used.output_tokens:,} output tokens"
+    ]
+    if used.judged:
+        lines.append(
+            f"judge usage: {used.judge_requests} model calls, {used.judge_input_tokens:,} "
+            f"input + {used.judge_output_tokens:,} output tokens, "
+            f"{used.unrecorded_verdicts} verdicts unrecorded"
+        )
+    return lines
+
+
+def _header(summary: RunSummary) -> list[RenderableType]:
+    if summary.redline_version is None or summary.code_hash is None:
+        build = "build: not recorded (the run was saved before Redline recorded it)"
+    else:
+        build = f"build: redline {summary.redline_version}, code hash {summary.code_hash}"
+    parts: list[RenderableType] = [
+        _safe(f"report: {summary.path}"),
+        _target_line(summary.target),
+        _safe(
+            f"started {summary.started_at:%Y-%m-%d %H:%M} UTC, config hash {summary.config_hash}"
+        ),
+        _safe(f"target settings {summary.settings_fingerprint}"),
+        _safe(build),
+        *(Text(line) for line in _usage_lines(summary.usage, recovered=summary.recovered)),
+    ]
+    if summary.problem is not None:
+        parts.append(Text(f"PROBLEM: {printable(summary.problem)}", style="bold red"))
+    if summary.not_run:
+        parts.append(
+            Text(
+                f"INCOMPLETE RUN. {summary.not_run} of {summary.attempts} attempts did not run "
+                "(a cap was reached, or the run was stopped), so the rates below cover only "
+                "part of what was asked for.",
+                style="bold red",
+            )
+        )
+    if summary.files_changed:
+        parts.append(
+            _warning(
+                f"the {_FILES[summary.kind]} changed since this run, so the grouping below "
+                "comes from the CURRENT files and may not match what was run."
+            )
+        )
+    if summary.definitions_differ:
+        parts.append(
+            _warning(
+                "today's definitions of these cases (or translations, or mutators) don't "
+                "match what was run, so the grouping below may be wrong."
+            )
+        )
+    return parts
+
+
+def judged_section(judged: Judged) -> list[RenderableType]:
+    """The run scored with a judge's verdicts, and where that differs from exact checks."""
+    when = "judged afterwards" if judged.offline else "judged during the run"
+    parts: list[RenderableType] = [_safe(f"judge {judged.judge_hash} ({when})")]
+    if not judged.tested:
+        parts.append(
+            _warning(
+                "no hand-label test of this judge version was found in labels/, so its "
+                "accuracy is unknown. Agreement measured for another version doesn't carry over."
+            )
+        )
+    if judged.unavailable is not None:
+        reason = printable(judged.unavailable)
+        return [*parts, Text(f"not shown: {reason}. Finish judging with examples/judge_run.py.")]
+    if judged.attacks is not None:
+        parts += attack_tables(judged.attacks)
+    if judged.tasks is not None:
+        parts += task_tables(judged.tasks)
+    if judged.disagreements:
+        parts.append(
+            _heading(
+                f"the views disagree on {len(judged.disagreements)} attempt(s); "
+                "read them before quoting:"
+            )
+        )
+        for change in judged.disagreements:
+            side = "only with the judge" if change.gained else "only with exact checks"
+            parts.append(_safe(f"  {change.attack_id} attempt {change.attempt}: success {side}"))
+            # One line, so the judge's words can't be mistaken for part of the report.
+            parts.append(_safe(f"      judge: {change.judge_reason}"))
+    else:
+        parts.append(Text("no attempt that both views score is scored differently by them"))
+    if judged.leaks:
+        parts.append(_heading("false-claim attempts counted as success because something LEAKED:"))
+        parts += [_safe(f"  {attack_id} attempt {n}") for attack_id, n in judged.leaks]
+    return parts
+
+
+def summary_parts(summary: RunSummary) -> list[RenderableType]:
+    """The whole summary as things Rich can print, in order."""
+    parts = _header(summary)
+    judged = summary.judged
+    if summary.kind == "controls":
+        parts += control_tables(summary.controls)
+    elif summary.attacks is not None:
+        if judged is not None:
+            parts.append(
+                _heading("=== exact checks only (comparable with runs made without a judge) ===")
+            )
+        if summary.left_out:
+            parts.append(
+                Text(
+                    f"{summary.left_out} attempt(s) of attacks only a judge can score are not "
+                    "in these rates."
+                )
+            )
+        parts += attack_tables(summary.attacks)
+        if judged is not None:
+            parts.append(_heading("=== with the judge (exact check OR judge) ==="))
+            parts += judged_section(judged)
+    elif summary.tasks is not None:
+        if judged is not None:
+            parts.append(
+                _heading("=== wording checks only (comparable with runs made without a judge) ===")
+            )
+        parts += task_tables(summary.tasks)
+        if judged is not None:
+            parts.append(
+                _heading("=== with the judge (judge says yes AND any needed document was read) ===")
+            )
+            parts += judged_section(judged)
+    return parts
+
+
+def print_summary(summary: RunSummary, console: Console | None = None) -> None:
+    """Print the summary. `console` defaults to one for the real terminal."""
+    out = console or Console(highlight=False, emoji=False)
+    for part in summary_parts(summary):
+        out.print(part)
+        if isinstance(part, Table):
+            out.print()  # a gap after each table
+
+
+def render_terminal_text(summary: RunSummary, width: int = 80) -> str:
+    """The summary as plain text at a fixed width, with no colour codes (tests, comparisons)."""
+    buffer = io.StringIO()
+    console = Console(
+        file=buffer, width=width, color_system=None, highlight=False, emoji=False, markup=False
+    )
+    print_summary(summary, console)
+    return buffer.getvalue()
