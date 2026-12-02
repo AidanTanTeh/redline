@@ -17,7 +17,15 @@ from redline.core import OWASP_LLM_2026, AttackCategory, Outcome, RunResult
 from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
 from redline.metrics import printable, run_problem, total_usage
-from redline.report import OutputError, build_summary, render_json, render_text, write_output
+from redline.report import (
+    JunitError,
+    OutputError,
+    build_summary,
+    render_json,
+    render_junit,
+    render_text,
+    write_output,
+)
 from redline.runner import ReportError, RunReport, RunWriter, newest_run
 from redline.session import PreparedRun, execute_run, prepare_run, refusal
 from redline.suite import SelectionError
@@ -247,6 +255,10 @@ def report(
         Path | None,
         typer.Option("--json", help="Also write the summary here, as JSON for programs."),
     ] = None,
+    junit_path: Annotated[
+        Path | None,
+        typer.Option("--junit", help="Also write the summary here, as JUnit XML for CI tools."),
+    ] = None,
 ) -> None:
     """Show a saved run's success rates, or utility for a task run. Calls no model."""
     try:
@@ -254,12 +266,20 @@ def report(
     except (CorpusError, ReportError, ValueError) as error:
         _fail(str(error))
     typer.echo(render_text(summary))
-    if json_path is not None:
-        try:
-            write_output(json_path, render_json(summary))
-        except OutputError as error:
-            _fail(str(error))
-        typer.echo(f"\nwrote {printable(str(json_path))}")
+    # Everything is rendered before anything is written, so a run with no JUnit form
+    # doesn't leave a JSON file behind.
+    outputs: list[tuple[Path, str]] = []
+    try:
+        if json_path is not None:
+            outputs.append((json_path, render_json(summary)))
+        if junit_path is not None:
+            outputs.append((junit_path, render_junit(summary)))
+        for target, text in outputs:
+            write_output(target, text)
+    except (JunitError, OutputError) as error:
+        _fail(str(error))
+    for target, _ in outputs:
+        typer.echo(f"\nwrote {printable(str(target))}")
 
 
 @app.command()
