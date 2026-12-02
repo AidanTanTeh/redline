@@ -22,10 +22,10 @@ from redline.report import (
     OutputError,
     build_summary,
     collect_replies,
+    print_summary,
     render_html,
     render_json,
     render_junit,
-    render_text,
     write_output,
 )
 from redline.runner import ReportError, RunReport, RunWriter, newest_run
@@ -281,7 +281,7 @@ def report(
         summary = build_summary(chosen, judge=judge, labels_dir=labels)
     except (CorpusError, ReportError, ValueError) as error:
         _fail(str(error))
-    typer.echo(render_text(summary))
+    print_summary(summary)
     # Everything is rendered before anything is written, so a run with no JUnit form
     # doesn't leave a JSON file behind.
     outputs: list[tuple[Path, str]] = []
