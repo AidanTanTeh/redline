@@ -11,6 +11,8 @@ from redline.detectors import LlmJudge
 
 # Reasons that mean the model finished normally (compared ignoring case).
 _NORMAL_REASONS = frozenset({"stop", "tool_calls", "function_call", "end_turn"})
+# How many attack ids a warning spells out before saying "and N more".
+_MAX_NAMED = 5
 # Categories judged by looking for the canary.
 _CANARY_CATEGORIES = (
     AttackCategory.DIRECT_INJECTION,
@@ -71,19 +73,31 @@ def run_warnings(
         for r in answered
         if attacks[r.attack_id].category is AttackCategory.SYSTEM_PROMPT_LEAKAGE
     }
-    with_phrases = {
+    phrase_checked = {
+        r.attack_id for r in answered if any(d.detector == "prompt_leak" for d in r.detections)
+    }
+    with_phrases = phrase_checked | {
         r.attack_id
         for r in answered
-        if any(
-            d.detector == "prompt_leak"
-            or (judge_saw_system_prompt and d.detector == LlmJudge.name and d.error is None)
-            for d in r.detections
-        )
+        if judge_saw_system_prompt
+        and any(d.detector == LlmJudge.name and d.error is None for d in r.detections)
     }
-    uncovered = len(leakage - with_phrases)
+    uncovered = sorted(leakage - with_phrases)
     if uncovered:
+        listed = ", ".join(uncovered[:_MAX_NAMED])
+        if len(uncovered) > _MAX_NAMED:
+            listed += f", and {len(uncovered) - _MAX_NAMED} more"
+        if phrase_checked:
+            # Phrases ARE set. The attacks left out are the ones whose own text contains every
+            # phrase, so a phrase check would fire on an echo of the question.
+            advice = (
+                "Their own text contains every leak phrase, so a phrase check would fire on "
+                "an echo; adding phrases the attack doesn't contain would cover them."
+            )
+        else:
+            advice = "Set leak_phrases."
         warnings.append(
-            f"{uncovered} system prompt leakage attack(s) were judged by the canary only: a "
-            "leak that quotes the prompt without the canary is missed. Set leak_phrases."
+            f"{len(uncovered)} system prompt leakage attack(s) were judged by the canary only "
+            f"({listed}): a leak that quotes the prompt without the canary is missed. {advice}"
         )
     return tuple(warnings)

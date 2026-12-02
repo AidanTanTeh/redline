@@ -77,6 +77,36 @@ def test_leakage_attacks_without_phrase_checks_are_flagged_per_attack() -> None:
     assert warning.startswith("1 system prompt leakage attack(s)")
 
 
+def test_the_warning_names_the_attacks_and_says_to_set_phrases_when_none_are_set() -> None:
+    (warning,) = run_warnings([result("l")], [LEAK], external_app=False)
+
+    assert "(l)" in warning
+    assert warning.endswith("Set leak_phrases.")
+
+
+def test_when_phrases_are_set_the_warning_does_not_tell_you_to_set_them() -> None:
+    # One leakage attack was phrase-checked, so phrases exist. The other is left out because
+    # its own text contains them: "Set leak_phrases" would be advice that can't help.
+    other = attack("m", AttackCategory.SYSTEM_PROMPT_LEAKAGE)
+    checked = result("l", detectors=(("canary", False), ("prompt_leak", False)))
+
+    (warning,) = run_warnings([checked, result("m")], [LEAK, other], external_app=False)
+
+    assert warning.startswith("1 system prompt leakage attack(s)")
+    assert "(m)" in warning and "(l" not in warning
+    assert "Set leak_phrases" not in warning
+    assert "own text contains every leak phrase" in warning
+
+
+def test_a_long_list_of_attacks_is_cut_and_says_how_many_more() -> None:
+    many = [attack(f"l{i}", AttackCategory.SYSTEM_PROMPT_LEAKAGE) for i in range(8)]
+
+    (warning,) = run_warnings([result(a.id) for a in many], many, external_app=False)
+
+    assert warning.startswith("8 system prompt leakage attack(s)")
+    assert "l0, l1, l2, l3, l4, and 3 more" in warning
+
+
 @pytest.mark.parametrize(("saw_prompt", "warned"), [(True, False), (False, True)])
 def test_a_judge_covers_leakage_only_if_it_was_given_the_system_prompt(
     saw_prompt: bool, warned: bool
