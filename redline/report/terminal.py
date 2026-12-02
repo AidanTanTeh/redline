@@ -13,7 +13,6 @@ Layout rules, each learnt the hard way:
 
 import io
 from collections.abc import Sequence
-from typing import Any
 
 from rich.console import Console, RenderableType
 from rich.table import Table
@@ -23,16 +22,13 @@ from redline.core import OWASP_LLM_2026, Attack, Outcome
 from redline.metrics import (
     GroupStats,
     Interval,
-    UsageTotal,
     UtilityGroup,
     UtilitySummary,
     printable,
 )
+from redline.report.describe import FILES, describe_build, describe_target, usage_lines
 from redline.report.gate import GateResult
 from redline.report.summary import AttackView, ControlRow, Judged, RunSummary
-
-# What to call the files a run's cases came from.
-_FILES = {"attacks": "attack corpus", "tasks": "task set", "controls": "controls"}
 
 # Outcome counts, in `Outcome` order. The first one is SUCCEEDED, which means something
 # different for attacks ("succ") and for tasks and controls ("done"). Short names, so seven
@@ -184,58 +180,17 @@ def _warning(message: str) -> Text:
     return Text(f"WARNING: {printable(message)}", style="bold yellow")
 
 
-def _target_line(target: dict[str, Any]) -> Text:
-    """One line saying what was tested. Each kind of target saves different settings."""
-    if target.get("target") == "python":
-        line = (
-            f"your function {target.get('name')!r}, version {target.get('version')!r}, "
-            f"model {target.get('model')}, documents via {target.get('documents')}"
-        )
-    elif target.get("target") == "http":
-        line = f"web app on {target.get('host')}, model {target.get('model')}"
-    else:
-        backend = target.get("backend", {})
-        line = (
-            f"model {backend.get('model')}, channel {target.get('channel')}, "
-            f"temperature {backend.get('temperature')}, options {backend.get('extra_body')}"
-        )
-    # The saved settings are text from a file: keep them to one safe line.
-    return _safe(line)
-
-
-def _usage_lines(used: UsageTotal, *, recovered: bool) -> list[str]:
-    if used.attempts and used.unrecorded_attempts == used.attempts and not used.requests:
-        return ["usage: not recorded"]
-    # A stopped run may have had a request in flight that was never written down.
-    complete = used.complete and not recovered
-    lines = [
-        f"usage{'' if complete else ' (AT LEAST; some is unrecorded)'}: "
-        f"{used.requests} model calls, {used.input_tokens:,} input + "
-        f"{used.output_tokens:,} output tokens"
-    ]
-    if used.judged:
-        lines.append(
-            f"judge usage: {used.judge_requests} model calls, {used.judge_input_tokens:,} "
-            f"input + {used.judge_output_tokens:,} output tokens, "
-            f"{used.unrecorded_verdicts} verdicts unrecorded"
-        )
-    return lines
-
-
 def _header(summary: RunSummary) -> list[RenderableType]:
-    if summary.redline_version is None or summary.code_hash is None:
-        build = "build: not recorded (the run was saved before Redline recorded it)"
-    else:
-        build = f"build: redline {summary.redline_version}, code hash {summary.code_hash}"
     parts: list[RenderableType] = [
         _safe(f"report: {summary.path}"),
-        _target_line(summary.target),
+        # The saved settings are text from a file: keep them to one safe line.
+        _safe(describe_target(summary.target)),
         _safe(
             f"started {summary.started_at:%Y-%m-%d %H:%M} UTC, config hash {summary.config_hash}"
         ),
         _safe(f"target settings {summary.settings_fingerprint}"),
-        _safe(build),
-        *(Text(line) for line in _usage_lines(summary.usage, recovered=summary.recovered)),
+        _safe(describe_build(summary)),
+        *(Text(line) for line in usage_lines(summary.usage, recovered=summary.recovered)),
     ]
     if summary.problem is not None:
         parts.append(Text(f"PROBLEM: {printable(summary.problem)}", style="bold red"))
@@ -251,7 +206,7 @@ def _header(summary: RunSummary) -> list[RenderableType]:
     if summary.files_changed:
         parts.append(
             _warning(
-                f"the {_FILES[summary.kind]} changed since this run, so the grouping below "
+                f"the {FILES[summary.kind]} changed since this run, so the grouping below "
                 "comes from the CURRENT files and may not match what was run."
             )
         )
