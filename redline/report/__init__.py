@@ -1,6 +1,7 @@
 """Redline reports: summaries of saved runs."""
 
 from redline.report.files import GENERATOR, OutputError, write_output
+from redline.report.gate import GateError, GateResult, GateStatus, evaluate_gate
 from redline.report.html import ReplyNote, collect_replies, render_html
 from redline.report.json_report import SummaryJson, render_json, summary_to_json
 from redline.report.junit import JunitError, render_junit
@@ -22,6 +23,9 @@ __all__ = [
     "AttackView",
     "ControlRow",
     "Disagreement",
+    "GateError",
+    "GateResult",
+    "GateStatus",
     "Judged",
     "Judging",
     "JunitError",
@@ -33,6 +37,7 @@ __all__ = [
     "SummaryJson",
     "build_summary",
     "collect_replies",
+    "evaluate_gate",
     "print_attack_list",
     "print_summary",
     "render_html",
