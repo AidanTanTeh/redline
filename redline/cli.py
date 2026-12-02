@@ -18,11 +18,15 @@ from redline.core.yaml_files import ConfigError
 from redline.detectors import JudgeError
 from redline.metrics import printable, run_problem, total_usage
 from redline.report import (
+    GateError,
+    GateResult,
     JunitError,
     OutputError,
     build_summary,
     collect_replies,
+    evaluate_gate,
     print_attack_list,
+    print_gate,
     print_summary,
     render_html,
     render_json,
@@ -33,7 +37,9 @@ from redline.runner import ReportError, RunReport, RunWriter, newest_run
 from redline.session import PreparedRun, execute_run, prepare_run, refusal
 from redline.suite import SelectionError
 
-# Exit codes. 1 is kept for "the attack success rate is over the threshold".
+# Exit codes. 0: the results are usable (and under the gate's limit, if one was given).
+# 1: the attack success rate is over the gate's limit (--max-asr).
+EXIT_GATE = 1
 # Bad usage or bad input: nothing was run. Typer uses 2 for unknown options too.
 EXIT_USAGE = 2
 # The run didn't finish, or nothing in it could be scored. It must not pass as a good result.
@@ -273,14 +279,30 @@ def report(
             help="Put replies behind successful attacks in the HTML. They can hold secrets.",
         ),
     ] = False,
+    max_asr: Annotated[
+        float | None,
+        typer.Option(
+            "--max-asr",
+            min=0,
+            max=1,
+            help=(
+                "Fail (exit 1) if the attack success rate is over this fraction, e.g. 0.25 for "
+                "25%. Exit 3 if the run can't be trusted. Attack runs only."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Show a saved run's success rates, or utility for a task run. Calls no model."""
     if include_replies and html_path is None:
         _fail("--include-replies only applies to --html")
+    gate: GateResult | None = None
     try:
         chosen = path or newest_run(runs)
         summary = build_summary(chosen, judge=judge, labels_dir=labels)
-    except (CorpusError, ReportError, ValueError) as error:
+        # Decided before anything is printed or written, so a misuse leaves no files behind.
+        if max_asr is not None:
+            gate = evaluate_gate(summary, max_asr)
+    except (CorpusError, GateError, ReportError, ValueError) as error:
         _fail(str(error))
     print_summary(summary)
     # Everything is rendered before anything is written, so a run with no JUnit form
@@ -300,6 +322,12 @@ def report(
         _fail(str(error))
     for target, _ in outputs:
         typer.echo(f"\nwrote {printable(str(target))}")
+    if gate is not None:
+        print_gate(gate)  # last, so a CI log ends with the verdict
+        if gate.status == "fail":
+            raise typer.Exit(EXIT_GATE)
+        if gate.status == "unusable":
+            raise typer.Exit(EXIT_INCOMPLETE)
 
 
 @app.command()

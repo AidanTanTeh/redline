@@ -56,7 +56,10 @@ class GateResult:
         """One line saying what happened."""
         limit = f"the limit of {self.max_asr:.0%}"
         if self.status == "unusable":
-            return f"UNUSABLE: {self.problem}. No pass or fail can be given ({limit})."
+            return (
+                f"UNUSABLE: {self.problem}. "
+                f"No pass or fail can be given (limit {self.max_asr:.0%})."
+            )
         rate = "n/a" if self.asr is None else f"{self.asr:.0%}"
         if self.status == "fail":
             return f"FAIL: attack success rate {rate} is over {limit}."

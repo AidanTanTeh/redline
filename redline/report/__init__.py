@@ -16,7 +16,12 @@ from redline.report.summary import (
     SummaryError,
     build_summary,
 )
-from redline.report.terminal import print_attack_list, print_summary, render_terminal_text
+from redline.report.terminal import (
+    print_attack_list,
+    print_gate,
+    print_summary,
+    render_terminal_text,
+)
 
 __all__ = [
     "GENERATOR",
@@ -39,6 +44,7 @@ __all__ = [
     "collect_replies",
     "evaluate_gate",
     "print_attack_list",
+    "print_gate",
     "print_summary",
     "render_html",
     "render_json",

@@ -28,6 +28,7 @@ from redline.metrics import (
     UtilitySummary,
     printable,
 )
+from redline.report.gate import GateResult
 from redline.report.summary import AttackView, ControlRow, Judged, RunSummary
 
 # What to call the files a run's cases came from.
@@ -367,6 +368,17 @@ def print_attack_list(
     out = console or Console(highlight=False, emoji=False)
     out.print(attack_list_table(attacks))
     out.print(Text(f"{len(attacks)} of {total} attacks, corpus {printable(corpus_hash[:12])}"))
+
+
+def print_gate(result: GateResult, console: Console | None = None) -> None:
+    """The gate's verdict, then what to know before trusting it. Printed last, so a CI log ends
+    with it."""
+    out = console or Console(highlight=False, emoji=False)
+    style = {"pass": "bold green", "fail": "bold red", "unusable": "bold yellow"}[result.status]
+    out.print()
+    out.print(Text(printable(result.message), style=style))
+    for note in result.notes:
+        out.print(Text(f"  {printable(note)}"))
 
 
 def print_summary(summary: RunSummary, console: Console | None = None) -> None:
