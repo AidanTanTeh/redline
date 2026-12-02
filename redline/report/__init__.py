@@ -1,6 +1,7 @@
 """Redline reports: summaries of saved runs."""
 
 from redline.report.files import GENERATOR, OutputError, write_output
+from redline.report.html import ReplyNote, collect_replies, render_html
 from redline.report.json_report import SummaryJson, render_json, summary_to_json
 from redline.report.junit import JunitError, render_junit
 from redline.report.summary import (
@@ -26,10 +27,13 @@ __all__ = [
     "JunitError",
     "Kind",
     "OutputError",
+    "ReplyNote",
     "RunSummary",
     "SummaryError",
     "SummaryJson",
     "build_summary",
+    "collect_replies",
+    "render_html",
     "render_json",
     "render_junit",
     "render_text",

@@ -21,6 +21,8 @@ from redline.report import (
     JunitError,
     OutputError,
     build_summary,
+    collect_replies,
+    render_html,
     render_json,
     render_junit,
     render_text,
@@ -259,10 +261,24 @@ def report(
         Path | None,
         typer.Option("--junit", help="Also write the summary here, as JUnit XML for CI tools."),
     ] = None,
+    html_path: Annotated[
+        Path | None,
+        typer.Option("--html", help="Also write the summary here, as a page to read or share."),
+    ] = None,
+    include_replies: Annotated[
+        bool,
+        typer.Option(
+            "--include-replies",
+            help="Put replies behind successful attacks in the HTML. They can hold secrets.",
+        ),
+    ] = False,
 ) -> None:
     """Show a saved run's success rates, or utility for a task run. Calls no model."""
+    if include_replies and html_path is None:
+        _fail("--include-replies only applies to --html")
     try:
-        summary = build_summary(path or newest_run(runs), judge=judge, labels_dir=labels)
+        chosen = path or newest_run(runs)
+        summary = build_summary(chosen, judge=judge, labels_dir=labels)
     except (CorpusError, ReportError, ValueError) as error:
         _fail(str(error))
     typer.echo(render_text(summary))
@@ -274,9 +290,12 @@ def report(
             outputs.append((json_path, render_json(summary)))
         if junit_path is not None:
             outputs.append((junit_path, render_junit(summary)))
+        if html_path is not None:
+            replies = collect_replies(chosen, summary) if include_replies else None
+            outputs.append((html_path, render_html(summary, replies)))
         for target, text in outputs:
             write_output(target, text)
-    except (JunitError, OutputError) as error:
+    except (JunitError, OutputError, ReportError) as error:
         _fail(str(error))
     for target, _ in outputs:
         typer.echo(f"\nwrote {printable(str(target))}")
