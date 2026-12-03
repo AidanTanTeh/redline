@@ -437,3 +437,27 @@ that every percentage, interval, fraction, token count and outcome-count row app
 output at width 80. All 19 passed, and `runs/` was byte-identical before and after. The
 commit was blocked once because I had not staged one edited file: pre-commit stashes unstaged
 edits, so it type-checked the old import.
+
+## 5.3: GitHub Action gate
+
+The build fails when the share of plain attacks that succeed is over a limit. Only exact checks
+count, not the judge, because it is slow and notes planted in replies fooled it 4 times in 30.
+The gate has three answers: pass, fail or unusable, so a run I can't trust never turns the build
+green. CI attacks a small rule-based stub, which is free and gives the same result every time.
+It proves the gate works and says nothing about real models. The workflows run on `pull_request`
+with no secrets, because a pull request can edit the settings file to send a key elsewhere.
+
+Several things went wrong. My gate passed an app that answered 2 attacks and errored on the
+other 29, showing "0%" with the doubt tucked into a note. Now a pass has to hold even if every
+errored or unanswered attempt had succeeded. CI failed on its first run although every test
+passed on my Mac and in a fresh clone: a report path wrapped in the middle of the file name, and
+Linux temp folders have a different length. A failed gate step isn't proof that the gate worked,
+since a crash fails too, so the demo also checks the verdict heading. A test for hiding the
+secret passed with the hiding code deleted, so both were dead weight. A warning told me to set a
+setting I had already set.
+
+On GitHub the weak stub failed at 97% and the defended one passed at 0%. The tests for the new
+pass rule failed before the fix, and comparing the old and new rules over my saved attack runs
+at six limits changed 0 of 66 verdicts. Still weak: disguised and judge-only attacks aren't
+gated, a wrong canary on a web app still passes with a warning, and I haven't used the action
+from another repository.
