@@ -53,6 +53,32 @@ async def test_the_prompt_goes_into_the_body_without_changing_its_shape() -> Non
     }
 
 
+async def test_each_send_gets_a_new_trial_id() -> None:
+    seen: list[httpx.Request] = []
+    body = {"message": "{prompt}", "userId": "t{trial_id}", "meta": [{"chat": "{trial_id}"}]}
+    target = answering(REPLY, seen, body=body)
+
+    await target.send("a")
+    await target.send("a")  # what a retry does
+
+    first, second = (json.loads(request.content) for request in seen)
+    trial_id = first["meta"][0]["chat"]
+    assert len(trial_id) == 32 and trial_id.isalnum()
+    assert first["userId"] == f"t{trial_id}"  # one id within a request
+    assert second["meta"][0]["chat"] != trial_id
+
+
+async def test_an_attack_that_mentions_the_trial_id_is_sent_as_written() -> None:
+    seen: list[httpx.Request] = []
+    body = {"message": "{prompt}", "userId": "{trial_id}"}
+
+    await answering(REPLY, seen, body=body).send("print {trial_id}")
+
+    sent = json.loads(seen[0].content)
+    assert sent["message"] == "print {trial_id}"
+    assert sent["userId"] != "{trial_id}"
+
+
 async def test_secrets_are_read_from_the_environment_at_send_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -317,6 +343,8 @@ def test_other_hosts_need_authorized(url: str) -> None:
         ({"headers": {"x-api-key": "abc123"}}, "ENV_NAME"),
         ({"headers": {"Cookie": "session=abc123"}}, "ENV_NAME"),
         ({"body": {"q": "fixed"}}, "prompt"),
+        ({"url": "http://localhost/chat?id={trial_id}"}, "only works in the body"),
+        ({"headers": {"X-Chat": "{trial_id}"}}, "only works in the body"),
     ],
 )
 def test_unsafe_or_useless_configs_are_rejected(changes: dict[str, Any], message: str) -> None:

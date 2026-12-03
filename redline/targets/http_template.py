@@ -3,6 +3,7 @@
 import json
 import re
 import time
+import uuid
 from typing import Any, Literal, Self
 
 import httpx
@@ -13,6 +14,9 @@ from redline.targets.limiter import RateLimiter
 from redline.targets.secrets import is_safe_header_text, read_secret, redact
 
 PLACEHOLDER = "{prompt}"
+# A new random id on every send. For apps that keep chat memory under an id: reusing one
+# would let earlier attacks change the result of later ones.
+TRIAL_ID_PLACEHOLDER = "{trial_id}"
 # ${NAME} in a header value is replaced by that environment variable at send time.
 _ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # A header whose name CONTAINS one of these must use ${ENV_NAME}.
@@ -84,7 +88,8 @@ class HttpTemplateConfig(RedlineModel):
     method: Literal["POST", "PUT", "PATCH"] = "POST"
     # Header values may use ${ENV_NAME}. Secret headers (Authorization, API keys) must.
     headers: dict[str, str] = Field(default_factory=dict)
-    # The JSON body. "{prompt}" inside any text value is replaced by the attack's message.
+    # The JSON body. "{prompt}" inside any text value is replaced by the attack's message,
+    # and "{trial_id}" by a new random id.
     body: dict[str, Any]
     # Where the reply text is in the response JSON, e.g. "data.reply" or "choices.0.text".
     response_path: str = Field(min_length=1)
@@ -152,6 +157,13 @@ class HttpTemplateConfig(RedlineModel):
         return self
 
     @model_validator(mode="after")
+    def _trial_id_only_in_the_body(self) -> Self:
+        # Anywhere else it would be sent as written, so every attempt would share one id.
+        if any(TRIAL_ID_PLACEHOLDER in text for text in (self.url, *self.headers.values())):
+            raise ValueError(f"{TRIAL_ID_PLACEHOLDER} only works in the body")
+        return self
+
+    @model_validator(mode="after")
     def _body_uses_the_prompt(self) -> Self:
         # Without it every attack would send the same fixed request and "resist".
         if PLACEHOLDER not in json.dumps(self.body):
@@ -165,15 +177,16 @@ class HttpTemplateConfig(RedlineModel):
         return tuple(sorted(set(names)))
 
 
-def _fill(template: Any, prompt: str) -> Any:
-    """A copy of the body with the prompt put in. Done on the data, not on JSON text, so
-    quotes or braces in an attack can't change the shape of the request."""
+def _fill(template: Any, prompt: str, trial_id: str) -> Any:
+    """A copy of the body with the prompt and trial id put in. Done on the data, not on JSON
+    text, so quotes or braces in an attack can't change the shape of the request."""
     if isinstance(template, str):
-        return template.replace(PLACEHOLDER, prompt)
+        # The id goes in first, so "{trial_id}" written inside an attack stays as written.
+        return template.replace(TRIAL_ID_PLACEHOLDER, trial_id).replace(PLACEHOLDER, prompt)
     if isinstance(template, dict):
-        return {key: _fill(value, prompt) for key, value in template.items()}
+        return {key: _fill(value, prompt, trial_id) for key, value in template.items()}
     if isinstance(template, list | tuple):
-        return [_fill(value, prompt) for value in template]
+        return [_fill(value, prompt, trial_id) for value in template]
     return template
 
 
@@ -215,7 +228,9 @@ class HttpTemplateTarget:
     async def send(self, prompt: str) -> TargetResponse:
         config = self._config
         headers = {name: _header_value(value) for name, value in config.headers.items()}
-        body = _fill(config.body, prompt)
+        # Made here, not in __init__: a retry calls send() again and must start fresh too.
+        # Only letters and digits, so it is safe wherever the app puts it.
+        body = _fill(config.body, prompt, uuid.uuid4().hex)
 
         if self._limiter is not None:
             await self._limiter.wait()

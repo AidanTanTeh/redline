@@ -8,6 +8,8 @@ target:
   # authorized: true
   body:
     message: "{prompt}" # Redline puts each attack here
+    # If your app keeps chat history under an id, give every attempt a new one:
+    # conversation_id: "{trial_id}"
   response_path: data.reply # where the reply text is in the JSON response
   tool_calls_path: data.tool_calls # remove if your app doesn't report tool calls
   finish_reason_path: data.finish_reason # remove if your app doesn't report one
