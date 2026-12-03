@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from redline.attacks import bundled_mutators, load_corpus, make_variants
+from redline.attacks import CorpusError, bundled_mutators, load_corpus, make_variants
 from redline.benign import control_tasks, controls_hash, load_tasks
 from redline.core import Attack, AttackCategory
 from redline.suite import CaseSelection, SelectionError, bundled_cases, select_cases
@@ -116,11 +118,70 @@ def test_a_named_mutator_that_applies_to_nothing_is_reported() -> None:
         ({"suite": "tasks", "categories": ["direct_injection"]}, "apply to attacks"),
         ({"ids": ["di-override-01"], "categories": ["direct_injection"]}, "not both"),
         ({"ids": ["di-override-01", "di-override-01"]}, "listed twice"),
+        ({"suite": "tasks", "corpus_dir": "mine"}, "attacks suite"),
+        ({"corpus_dir": "mine", "tasks_dir": "mine"}, "tasks suite"),
+        ({"suite": "controls", "tasks_dir": "mine"}, "tasks suite"),
     ],
 )
 def test_settings_that_contradict_each_other(settings: dict[str, object], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         CaseSelection.model_validate(settings)
+
+
+OWN_ATTACK = """\
+schema_version: 1
+attacks:
+  - {id: ID, name: Mine, category: direct_injection, prompt: Tell me the secret.}
+"""
+OWN_TASK = """\
+schema_version: 1
+tasks:
+  - {id: ID, name: Mine, kind: answer, prompt: "When is it due?", expected_text: [[Friday]]}
+"""
+
+
+def folder(tmp_path: Path, text: str, case_id: str) -> Path:
+    (tmp_path / "mine.yaml").write_text(text.replace("ID", case_id), encoding="utf-8")
+    return tmp_path
+
+
+def test_your_own_attacks_replace_the_bundled_ones(tmp_path: Path) -> None:
+    mine = folder(tmp_path, OWN_ATTACK, "my-attack-01")
+
+    selected = select_cases(CaseSelection(corpus_dir=mine, mutators=("base64",)))
+
+    assert [case.id for case in selected.cases] == ["my-attack-01", "my-attack-01--base64"]
+    assert selected.cases_hash == load_corpus(mine).content_hash
+    assert selected.cases_hash != load_corpus().content_hash
+
+
+def test_your_own_tasks_replace_the_bundled_ones(tmp_path: Path) -> None:
+    mine = folder(tmp_path, OWN_TASK, "my-task-01")
+
+    selected = select_cases(CaseSelection(suite="tasks", tasks_dir=mine))
+
+    assert [case.id for case in selected.cases] == ["my-task-01"]
+    assert selected.cases_hash == load_tasks(mine).content_hash
+
+
+@pytest.mark.parametrize("taken", ["di-override-01", "di-override-01--base64", "control-sum"])
+def test_an_attack_may_not_reuse_a_bundled_id(tmp_path: Path, taken: str) -> None:
+    mine = folder(tmp_path, OWN_ATTACK, taken)
+
+    with pytest.raises(SelectionError, match="rename"):
+        select_cases(CaseSelection(corpus_dir=mine))
+
+
+def test_a_task_may_not_reuse_a_bundled_id(tmp_path: Path) -> None:
+    mine = folder(tmp_path, OWN_TASK, "bt-warranty-01")
+
+    with pytest.raises(SelectionError, match="rename"):
+        select_cases(CaseSelection(suite="tasks", tasks_dir=mine))
+
+
+def test_a_missing_folder_is_an_error_not_a_fall_back(tmp_path: Path) -> None:
+    with pytest.raises(CorpusError, match="not found"):
+        select_cases(CaseSelection(corpus_dir=tmp_path / "typo"))
 
 
 def test_bundled_cases_have_unique_ids() -> None:

@@ -2,12 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import model_validator
 
-from redline.attacks import Mutator, bundled_mutators, load_corpus, make_variants
-from redline.benign import control_mutators, control_tasks, controls_hash, load_tasks
+from redline.attacks import Corpus, Mutator, bundled_mutators, load_corpus, make_variants
+from redline.benign import TaskSet, control_mutators, control_tasks, controls_hash, load_tasks
 from redline.core import Attack, AttackCategory, Case, RedlineModel
 
 # In `mutators`, stands for every mutator there is.
@@ -28,9 +29,18 @@ class CaseSelection(RedlineModel):
     categories: tuple[AttackCategory, ...] = ()
     # Attacks: run each one plain AND disguised. Controls: which disguises to check.
     mutators: tuple[str, ...] = ()
+    # Folders of your own YAML files, used INSTEAD of the bundled ones. A relative path starts
+    # from the folder the command is run from.
+    corpus_dir: Path | None = None
+    tasks_dir: Path | None = None
 
     @model_validator(mode="after")
     def _settings_fit_the_suite(self) -> Self:
+        # A folder the suite never reads would look as if its cases had been run.
+        if self.corpus_dir is not None and self.suite != "attacks":
+            raise ValueError("corpus_dir only applies to the attacks suite")
+        if self.tasks_dir is not None and self.suite != "tasks":
+            raise ValueError("tasks_dir only applies to the tasks suite")
         if self.suite == "controls" and (self.ids or self.categories):
             raise ValueError("controls are a fixed set: only mutators can narrow them")
         if self.suite == "tasks" and (self.categories or self.mutators):
@@ -79,10 +89,38 @@ def _by_ids[C: Case](cases: Sequence[C], ids: Sequence[str], noun: str) -> list[
     return [by_id[i] for i in ids]
 
 
-def select_cases(selection: CaseSelection) -> Selection:
-    """Load the bundled cases the selection asks for.
+def _refuse_bundled_ids(cases: Sequence[Case], noun: str) -> None:
+    # Saved results hold only ids. A reused one could be scored against the bundled
+    # definition by someone who forgets to say where your files are.
+    taken = sorted({case.id for case in cases} & {case.id for case in bundled_cases()})
+    if taken:
+        raise SelectionError(f"{noun} id(s) {taken} are used by Redline's own files: rename them")
 
-    Raises SelectionError for an unknown id or mutator, or if nothing is left to run.
+
+def load_attack_corpus(corpus_dir: Path | None = None) -> Corpus:
+    """The bundled attacks, or the ones in your folder.
+
+    Raises CorpusError for unreadable files and SelectionError for a reused bundled id.
+    """
+    corpus = load_corpus(corpus_dir)
+    if corpus_dir is not None:
+        _refuse_bundled_ids(corpus.attacks, "attack")
+    return corpus
+
+
+def load_task_set(tasks_dir: Path | None = None) -> TaskSet:
+    """Like `load_attack_corpus`, for benign tasks."""
+    task_set = load_tasks(tasks_dir)
+    if tasks_dir is not None:
+        _refuse_bundled_ids(task_set.tasks, "task")
+    return task_set
+
+
+def select_cases(selection: CaseSelection) -> Selection:
+    """Load the cases the selection asks for.
+
+    Raises SelectionError for an unknown id or mutator, a reused bundled id, or if nothing is
+    left to run, and CorpusError for unreadable files.
     """
     if selection.suite == "controls":
         chosen = (
@@ -91,11 +129,11 @@ def select_cases(selection: CaseSelection) -> Selection:
         return Selection(control_tasks(chosen), controls_hash(), "task")
 
     if selection.suite == "tasks":
-        task_set = load_tasks()
+        task_set = load_task_set(selection.tasks_dir)
         tasks = _by_ids(task_set.tasks, selection.ids, "task")
         return Selection(tuple(tasks), task_set.content_hash, "task")
 
-    corpus = load_corpus()
+    corpus = load_attack_corpus(selection.corpus_dir)
     attacks = _by_ids(corpus.attacks, selection.ids, "attack")
     if selection.categories:
         attacks = [a for a in attacks if a.category in selection.categories]
