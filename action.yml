@@ -21,6 +21,11 @@ inputs:
   output-dir:
     description: Where the report files are written, and uploaded from.
     default: redline-results
+  artifact-name:
+    description: >-
+      Name of the uploaded reports. Must differ between uses in one workflow run, such as
+      matrix jobs, or the second upload fails.
+    default: redline-report
 
 runs:
   using: composite
@@ -65,6 +70,6 @@ runs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: redline-report
+        name: ${{ inputs.artifact-name }}
         path: ${{ inputs.output-dir }}
         if-no-files-found: warn
