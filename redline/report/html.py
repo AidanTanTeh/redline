@@ -298,6 +298,7 @@ def _context(
         "model": _text(str(target.get("model", backend.get("model", "unknown")))),
         "target_kind": _text(str(target.get("target", "unknown"))),
         "channel": _text(str(target.get("channel", ""))) or None,
+        "version": _text(str(target.get("version", ""))) or None,
         "started": f"{summary.started_at:%Y-%m-%d %H:%M} UTC",
         "build": (
             f"redline {_text(summary.redline_version)}, code {_text(summary.code_hash or '')}"

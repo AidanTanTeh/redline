@@ -22,7 +22,8 @@ def describe_target(target: dict[str, Any]) -> str:
             f"model {target.get('model')}, documents via {target.get('documents')}"
         )
     if target.get("target") == "http":
-        return f"web app on {target.get('host')}, model {target.get('model')}"
+        version = f", version {target['version']!r}" if "version" in target else ""
+        return f"web app on {target.get('host')}{version}, model {target.get('model')}"
     backend = target.get("backend", {})
     return (
         f"model {backend.get('model')}, channel {target.get('channel')}, "

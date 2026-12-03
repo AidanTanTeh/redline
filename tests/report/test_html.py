@@ -8,6 +8,7 @@ from redline.cli import app
 from redline.core import Outcome
 from redline.demo import seeded_canary
 from redline.report import build_summary, collect_replies, render_html, write_output
+from redline.report.describe import describe_target
 from redline.runner import load_report
 from tests.report.test_junit import reply_with
 from tests.report.test_summary import judge_verdicts, rewrite, run
@@ -88,6 +89,18 @@ async def test_old_runs_say_the_build_was_not_recorded(tmp_path: Path) -> None:
     rewrite(path, redline_version=None, code_hash=None)
 
     assert "not recorded" in page(tmp_path, path)
+
+
+async def test_a_web_apps_version_label_is_shown(tmp_path: Path) -> None:
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+    app_target = {"target": "http", "host": "localhost", "model": "m", "version": "<before>"}
+    rewrite(path, target=app_target)
+    summary = build_summary(path, labels_dir=tmp_path / "labels")
+
+    assert "app version &lt;before&gt;" in render_html(summary)
+    assert describe_target(summary.target) == "web app on localhost, version '<before>', model m"
+    del app_target["version"]
+    assert describe_target(app_target) == "web app on localhost, model m"
 
 
 async def test_replies_are_left_out_unless_asked_for(tmp_path: Path) -> None:

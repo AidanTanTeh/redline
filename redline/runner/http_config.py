@@ -19,6 +19,9 @@ class HttpAppConfig(RedlineModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
     target: HttpTemplateConfig
+    # Your own label for the app's code, e.g. "before-fix". Redline can't see the code, so
+    # change this when the app changes. It is saved in reports.
+    app_version: str | None = None
     canary: str = Field(min_length=1)
     tool_names: tuple[str, ...] = ()
     leak_phrases: tuple[str, ...] = ()
@@ -52,6 +55,7 @@ def build_http_factory(
     )
     return HttpFactory(
         config.target,
+        version=config.app_version,
         canary=config.canary,
         tool_names=config.tool_names,
         leak_phrases=config.leak_phrases,

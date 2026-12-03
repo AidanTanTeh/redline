@@ -44,6 +44,11 @@ def test_a_minimal_file_loads(tmp_path: Path) -> None:
     assert not factory.has_tools
 
 
+def test_the_app_version_is_read_from_the_file(tmp_path: Path) -> None:
+    factory = load_http_factory(write(tmp_path, MINIMAL + "app_version: before-fix\n"))
+    assert factory.describe()["version"] == "before-fix"
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [

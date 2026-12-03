@@ -124,6 +124,7 @@ footer { margin-top: 3rem; color: var(--muted); font-size: .85rem; }
 <p class="meta">
   <span>model {{ model }}</span>
   {% if channel %}<span>channel {{ channel }}</span>{% endif %}
+  {% if version %}<span>app version {{ version }}</span>{% endif %}
   <span>started {{ started }}</span>
   <span>{{ attempts }} attempts</span>
 </p>

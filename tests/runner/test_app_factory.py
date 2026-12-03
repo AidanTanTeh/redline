@@ -277,6 +277,23 @@ def test_changing_the_http_settings_changes_the_hash(changes: dict[str, Any]) ->
     assert hash_of(http_factory()) != hash_of(http_factory(config=http_config(**changes)))
 
 
+def test_an_app_version_separates_runs_and_is_left_out_unless_given() -> None:
+    unlabelled, before, after = (
+        http_factory(),
+        http_factory(version="before-fix"),
+        http_factory(version="after-fix"),
+    )
+    assert len({hash_of(unlabelled), hash_of(before), hash_of(after)}) == 3
+    assert "version" not in unlabelled.describe()
+    assert before.describe()["version"] == "before-fix"
+
+
+@pytest.mark.parametrize("label", ["", "  "])
+def test_a_blank_app_version_is_rejected(label: str) -> None:
+    with pytest.raises(ValueError, match="blank"):
+        http_factory(version=label)
+
+
 def test_the_timeout_does_not_change_the_hash() -> None:
     slower = http_factory(config=http_config(timeout_s=5))
     assert hash_of(http_factory()) == hash_of(slower)

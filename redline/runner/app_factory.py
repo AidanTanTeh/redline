@@ -305,12 +305,16 @@ class HttpFactory(_AppFactory):
 
     By default only failures where the request never left are retried. `retry_rate_limits=True`
     adds 429s: set it if your app rejects those before doing any work.
+
+    `version` is your label for the app's code. Without it, runs before and after a code change
+    get the same config hash.
     """
 
     def __init__(
         self,
         config: HttpTemplateConfig,
         *,
+        version: str | None = None,
         canary: str,
         tool_names: Sequence[str] = (),
         leak_phrases: Sequence[str] = (),
@@ -342,6 +346,9 @@ class HttpFactory(_AppFactory):
         if canary.casefold() in config.model_dump_json().casefold():
             # The request would hand the app its own secret, and an echo would count as a leak.
             raise ValueError("the canary must not appear in the request config")
+        if version is not None and not version.strip():
+            raise ValueError("the app version label is blank: give it text or leave it out")
+        self._version = version
         self._config = config
         self._canary = canary
         self._retry_rate_limits = retry_rate_limits
@@ -371,6 +378,8 @@ class HttpFactory(_AppFactory):
             "model": self._config.model,
             "config_sha256": _sha256(settings),
             "probe_message": render_prompt(_PROBE),
+            # Added only when given, so earlier config hashes don't change.
+            **({} if self._version is None else {"version": self._version}),
             **self._describe_judging(self._canary),
         }
 

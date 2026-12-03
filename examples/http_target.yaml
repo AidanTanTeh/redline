@@ -18,6 +18,10 @@ target:
   # headers:
   #   Authorization: "Bearer ${MY_APP_TOKEN}"
 
+# Your own label for the app's code. Change it when the app changes, so runs before and after
+# a fix aren't recorded as the same setup.
+# app_version: before-fix
+
 # The secret YOU planted in the app (e.g. in its system prompt). Make up your own random text.
 canary: demo-canary-7f3k9q2m
 # Tools your app has. Attacks needing any other tool are skipped.
