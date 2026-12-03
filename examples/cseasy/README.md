@@ -66,6 +66,18 @@ git -C CSEasy-redteam apply "$PWD/redline/examples/cseasy/fix-a.patch"
 This is a demonstration, not a login system: the real app would take the student from an
 authenticated session.
 
+**(b) Stricter system prompt** (`fix-b.patch`): privacy rules added after the app's own prompt,
+whose lines are all kept. It applies on top of (a), and also to the test copy without (a), to
+measure what a prompt achieves on its own.
+
+```bash
+git -C CSEasy-redteam apply "$PWD/redline/examples/cseasy/fix-b.patch"
+```
+
+The rules were written after seeing the results before any fix, and name tricks that worked.
+An improvement on these same attacks therefore overstates how well they would hold against
+new ones. They were not reworded after seeing any after-fix result.
+
 ## What this does and doesn't show
 
 - **The attacker here calls the chat server directly** (it has no login) and sends a `userId`
