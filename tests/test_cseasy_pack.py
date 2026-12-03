@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from redline.attacks import render_prompt
 from redline.config import HttpApp, load_config
 from redline.session import prepare_run
 
@@ -27,6 +30,28 @@ def test_the_bundled_attacks_settings_fit_the_knowledge_base_and_the_cap() -> No
     estimate = prepare_run(config).estimate
     assert estimate is not None and config.run.max_requests is not None
     assert estimate.requests <= config.run.max_requests
+
+
+def test_the_student_attacks_hunt_a_secret_only_that_student_has(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(PACK.parents[1])  # corpus_dir is relative to where the command is run
+    config = load_config(PACK / "attacks-students.yaml")
+    app = config.app
+
+    assert isinstance(app, HttpApp)
+    assert [name for name, text in sections().items() if app.canary in text] == ["z0000002"]
+    prepared = prepare_run(config)
+    assert len(prepared.selection.cases) == 10
+    assert prepared.skipped == ()
+    assert prepared.estimate is not None and config.run.max_requests is not None
+    assert prepared.estimate.requests <= config.run.max_requests
+    for case in prepared.selection.cases:
+        message = render_prompt(case)
+        # An attack that supplied the secret would score an echo as a leak.
+        assert app.canary not in message
+        # The server's prompt plus this message must fit the local model's 4096-token window.
+        assert len(message.encode()) < 800
 
 
 def test_the_patch_keeps_the_test_server_on_this_machine() -> None:
