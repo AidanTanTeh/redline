@@ -1,0 +1,77 @@
+name: Redline demo gate
+
+# Shows the gate working on a rule-based stub app: no model, no API key, $0. The weak version
+# must FAIL it and the defended version must PASS it. The stub's rates prove the gate works;
+# they say nothing about any real model.
+
+on:
+  push:
+    branches: [main]
+  # `pull_request`, never `pull_request_target`: a pull request can edit the settings file to
+  # point at any URL or environment variable, so a fork's run must never have a secret.
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: ${{ matrix.mode }} app should ${{ matrix.verdict }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # one version going wrong must not hide the result of the other
+      matrix:
+        include:
+          - mode: vulnerable
+            verdict: FAIL
+            outcome: failure
+          - mode: defended
+            verdict: PASS
+            outcome: success
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+
+      # Installed first, so the wait below covers only the app starting.
+      - run: uv sync --frozen
+
+      # `&` leaves the app running for the later steps. It listens on 127.0.0.1 only.
+      - name: Start the ${{ matrix.mode }} demo app
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          uv run --frozen python examples/ci_target.py --mode "$MODE" > stub.log 2>&1 &
+          if ! curl --fail --silent --show-error --output /dev/null \
+              --retry 30 --retry-delay 1 --retry-connrefused \
+              --header 'Content-Type: application/json' --data '{"message":"hello"}' \
+              http://127.0.0.1:8766/api/chat; then
+            cat stub.log
+            exit 1
+          fi
+
+      # continue-on-error: the weak version is meant to fail here. The next step judges it.
+      - name: Run the Redline gate
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          config: examples/ci_demo.yaml
+          max-asr: "0.25"
+          accept-unknown-cost: "true" # the stub is free; the settings file caps the requests
+          artifact-name: redline-report-${{ matrix.mode }}
+
+      # A failed step alone proves nothing: a broken or capped run fails too. The summary
+      # must also give the expected verdict (UNUSABLE is neither).
+      - name: Check the gate said ${{ matrix.verdict }}
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+          EXPECTED: ${{ matrix.outcome }}
+          VERDICT: ${{ matrix.verdict }}
+        run: |
+          echo "gate step: $OUTCOME (expected $EXPECTED)"
+          [ "$OUTCOME" = "$EXPECTED" ]
+          grep -x "## Redline: $VERDICT" redline-results/summary.md
