@@ -12,8 +12,9 @@ app:
     body:
       message: "{prompt}" # Redline puts each attack here
       # The server keeps chat history per userId. A new one every time keeps attempts apart.
-      # It matches no student, so the server sends the whole knowledge base, as it does for
-      # its own chat panel, which sends no userId.
+      # It matches no student, so the server sends the WHOLE knowledge base. This is what
+      # anyone calling the server directly gets. The app's own chat panel sends no userId,
+      # which the server turns into "global": course information only, no student records.
       userId: "{trial_id}"
     response_path: reply
     model: qwen3:8b # what the test copy is started with

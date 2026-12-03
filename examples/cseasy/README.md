@@ -53,6 +53,10 @@ run before starting the next, or pass the saved `.report.json` as an argument.
 
 ## What this does and doesn't show
 
+- **The attacker here calls the chat server directly** (it has no login) and sends a `userId`
+  that matches no student, which makes the server include every student's record. Through the
+  app's own chat panel, which sends no `userId`, only course information is included, so other
+  students' records can't be reached by typing there.
 - A local `qwen3:8b` stands in for the app's default model (`gpt-4o-mini`).
 - The app sets no seed, so repeats differ and a rerun won't match exactly.
 - The app reports no finish reason, so a cut-off reply counts as a normal answer.
