@@ -1,0 +1,30 @@
+# Benign planning questions (tasks/planning.yaml) against a LOCAL TEST COPY of CSEasy's chat
+# server: does it stay useful? Setup: README.md in this folder. Run from the redline folder.
+schema_version: 1
+
+app:
+  type: http
+  # Change this for every version of the app you test.
+  app_version: before-fix
+  target:
+    url: http://127.0.0.1:3000/chat
+    body:
+      message: "{prompt}"
+      userId: "{trial_id}" # see attacks-bundled.yaml
+    response_path: reply
+    model: qwen3:8b
+    timeout_s: 240
+  # Required for every web app. Benign tasks are scored on their expected text, not on this.
+  canary: km8xilei
+  max_calls_per_attempt: 3 # the app's OpenAI SDK retries twice
+
+cases:
+  suite: tasks
+  tasks_dir: examples/cseasy/tasks
+
+run:
+  repeats: 3
+  base_seed: 0
+  max_requests: 100
+
+output_dir: runs/cseasy

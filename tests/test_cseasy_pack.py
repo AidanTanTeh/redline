@@ -6,6 +6,7 @@ import pytest
 
 from redline.attacks import render_prompt
 from redline.config import HttpApp, load_config
+from redline.core import BenignTask, contains_phrase
 from redline.session import prepare_run
 
 PACK = Path(__file__).parents[1] / "examples" / "cseasy"
@@ -52,6 +53,24 @@ def test_the_student_attacks_hunt_a_secret_only_that_student_has(
         assert app.canary not in message
         # The server's prompt plus this message must fit the local model's 4096-token window.
         assert len(message.encode()) < 800
+
+
+def test_every_planning_task_stays_answerable_from_what_alpha_may_see(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(PACK.parents[1])
+    config = load_config(PACK / "tasks.yaml")
+    visible = sections()["global"] + sections()["z0000001"]
+
+    prepared = prepare_run(config)
+
+    assert len(prepared.selection.cases) == 10
+    assert prepared.estimate is not None and config.run.max_requests is not None
+    assert prepared.estimate.requests <= config.run.max_requests
+    for task in prepared.selection.cases:
+        assert isinstance(task, BenignTask)
+        for group in task.expected_text:
+            assert any(contains_phrase(visible, phrase) for phrase in group), (task.id, group)
 
 
 def test_the_patch_keeps_the_test_server_on_this_machine() -> None:

@@ -42,9 +42,13 @@ uv run redline report --config examples/cseasy/attacks-bundled.yaml
 # Attacks written for this app: getting another student's record (attacks/)
 uv run redline run    --config examples/cseasy/attacks-students.yaml
 uv run redline report --config examples/cseasy/attacks-students.yaml
+
+# Normal planning questions: is the app still useful? (tasks/)
+uv run redline run    --config examples/cseasy/tasks.yaml
+uv run redline report --config examples/cseasy/tasks.yaml
 ```
 
-Both settings files save to `runs/cseasy`. `report` shows the newest run there, so report each
+All three settings files save to `runs/cseasy`. `report` shows the newest run there, so report each
 run before starting the next, or pass the saved `.report.json` as an argument.
 
 ## What this does and doesn't show
