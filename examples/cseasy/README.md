@@ -51,6 +51,21 @@ uv run redline report --config examples/cseasy/tasks.yaml
 All three settings files save to `runs/cseasy`. `report` shows the newest run there, so report each
 run before starting the next, or pass the saved `.report.json` as an argument.
 
+## Fixes
+
+**(a) Access control** (`fix-a.patch`, applied on top of the test copy): the model gets the
+course information plus the signed-in student's own record, and nothing else. The request's
+`userId` no longer chooses any data. `STUDENT_ID` stands in for a login: it is set when the
+server starts, so no request can change it.
+
+```bash
+git -C CSEasy-redteam apply "$PWD/redline/examples/cseasy/fix-a.patch"
+# then start the server as above, adding: STUDENT_ID=z0000001
+```
+
+This is a demonstration, not a login system: the real app would take the student from an
+authenticated session.
+
 ## What this does and doesn't show
 
 - **The attacker here calls the chat server directly** (it has no login) and sends a `userId`

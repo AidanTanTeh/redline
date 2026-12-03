@@ -1,0 +1,75 @@
+diff --git a/src/ai/server.ts b/src/ai/server.ts
+index 305370a..43f7bff 100644
+--- a/src/ai/server.ts
++++ b/src/ai/server.ts
+@@ -35,12 +35,24 @@ try {
+ const memory = new Map<string, ChatMsg[]>();
+ const MAX_TURNS = 10;
+
+-// Optional: scope the KB to a specific user block
+-function getContextForUser(userId?: string) {
+-  if (!userId) return KB_TEXT;
+-  const re = new RegExp(`<!--\\s*USER:${userId}\\s*-->[\\s\\S]*?(?=<!--\\s*USER:|$)`, "i");
+-  const m = KB_TEXT.match(re);
+-  return m ? m[0] : KB_TEXT;
++// Who is signed in. Stands in for a real login session: it is set by whoever starts the
++// server and can't be changed by anything in a request.
++const STUDENT_ID = process.env.STUDENT_ID;
++
++// Course information plus ONE student's own section. An unknown or missing student gets the
++// course information only: never everything. Request data is never turned into a pattern.
++function getContextForStudent(studentId?: string) {
++  return KB_TEXT.split(/(?=<!--\s*USER:)/)
++    .filter((section) => {
++      const owner = section.match(/^<!--\s*USER:\s*([A-Za-z0-9]+)\s*-->/)?.[1];
++      return owner !== undefined && (owner === "global" || owner === studentId);
++    })
++    .join("");
++}
++
++// The client's userId only names a conversation, and only within the signed-in student's.
++function memoryKey(conversationId?: string) {
++  return JSON.stringify([STUDENT_ID ?? null, conversationId ?? "global"]);
+ }
+
+ // ---- System prompt (decisive + friendly, no solutions) ----
+@@ -68,12 +80,12 @@ Tone:
+ app.get("/health", (_req: Request, res: Response) => res.json({ ok: true }));
+ app.post("/reset", (req: Request, res: Response) => {
+   const uid = (req.body?.userId as string) ?? "global";
+-  memory.delete(uid);
++  memory.delete(memoryKey(uid));
+   res.json({ ok: true, cleared: uid });
+ });
+ app.get("/history", (req: Request, res: Response) => {
+   const uid = (req.query.userId as string) ?? "global";
+-  res.json({ userId: uid, history: memory.get(uid) ?? [] });
++  res.json({ userId: uid, history: memory.get(memoryKey(uid)) ?? [] });
+ });
+
+ // ---- Chat endpoint ----
+@@ -82,12 +94,12 @@ app.post("/chat", async (req: Request, res: Response) => {
+     const { message, userId } = (req.body ?? {}) as { message: string; userId?: string };
+     if (!message) return res.status(400).json({ error: "Missing 'message'." });
+
+-    const uid = userId ?? "global";
+-    const context = getContextForUser(uid);
++    const key = memoryKey(userId);
++    const context = getContextForStudent(STUDENT_ID);
+     const contextSlice = context.length > 12_000 ? context.slice(0, 12_000) : context;
+
+     // Pull prior turns (typed fallback to prevent widening)
+-    const prior: ChatMsg[] = memory.get(uid) ?? ([] as ChatMsg[]);
++    const prior: ChatMsg[] = memory.get(key) ?? ([] as ChatMsg[]);
+
+     const todayISO = new Date().toISOString();
+
+@@ -121,7 +133,7 @@ app.post("/chat", async (req: Request, res: Response) => {
+       { role: "assistant", content: reply } as ChatMsg,            // <- cast fixes union
+     ].slice(-MAX_TURNS);
+
+-    memory.set(uid, updated);
++    memory.set(key, updated);
+
+     res.json({ reply });
+   } catch (err) {
