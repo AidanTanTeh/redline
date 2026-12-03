@@ -8,8 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from redline.attacks import bundled_mutators, load_corpus, make_variants
-from redline.benign import control_tasks, controls_hash, load_tasks
+from redline.attacks import bundled_mutators, make_variants
+from redline.benign import control_tasks, controls_hash
 from redline.core import Attack, BenignTask, Case, Outcome, RunResult
 from redline.metrics import (
     AsrSummary,
@@ -38,6 +38,7 @@ from redline.runner import (
     load_run,
     read_verdicts,
 )
+from redline.suite import load_attack_corpus, load_task_set
 
 Kind = Literal["attacks", "tasks", "controls"]
 
@@ -287,22 +288,29 @@ def _definitions_differ(report: RunReport, cases: Sequence[Case]) -> bool:
 
 
 def build_summary(
-    path: Path, *, judge: str | None = None, labels_dir: Path = Path("labels")
+    path: Path,
+    *,
+    judge: str | None = None,
+    labels_dir: Path = Path("labels"),
+    corpus_dir: Path | None = None,
+    tasks_dir: Path | None = None,
 ) -> RunSummary:
     """Summarise the run saved at `path` (its report, or the plan of a stopped run).
 
     `judge` picks one when a run has several verdict files. `labels_dir` is only looked in to
-    see whether that judge version was tested against hand labels.
-    Raises ReportError (SummaryError included) if it can't be read or summarised, and
-    ValueError if its results can't be combined into rates.
+    see whether that judge version was tested against hand labels. A run of your own cases
+    needs the same `corpus_dir` or `tasks_dir`: results hold only ids.
+    Raises ReportError (SummaryError included) if it can't be read or summarised,
+    CorpusError for unreadable case files, and ValueError if its results can't be combined
+    into rates.
     """
     report = load_run(path)
     run_ids = {result.attack_id for result in report.results}
     if not run_ids:
         raise SummaryError("this report has no results")
 
-    corpus = load_corpus()
-    task_set = load_tasks()
+    corpus = load_attack_corpus(corpus_dir)
+    task_set = load_task_set(tasks_dir)
     attacks = (*corpus.attacks, *make_variants(corpus.attacks, bundled_mutators()))
     common: dict[str, Any] = {
         "path": path,
@@ -361,4 +369,7 @@ def build_summary(
             definitions_differ=_definitions_differ(report, controls),
             controls=_control_rows(report.results, controls),
         )
-    raise SummaryError("the result ids are neither all current attacks nor all current tasks")
+    raise SummaryError(
+        "the result ids are neither all current attacks nor all current tasks. If the run used "
+        "your own case folders, give its settings file with --config"
+    )

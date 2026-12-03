@@ -254,7 +254,18 @@ def report(
         Path | None,
         typer.Argument(help="A .report.json, or a stopped run's .plan.json. Default: newest."),
     ] = None,
-    runs: Annotated[Path, typer.Option(help="Where to look for the newest run.")] = Path("runs"),
+    runs: Annotated[
+        Path | None,
+        typer.Option(
+            help="Where to look for the newest run. Default: --config's output_dir, else runs."
+        ),
+    ] = None,
+    config_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--config", help="The run's settings file. Needed if it used your own case folders."
+        ),
+    ] = None,
     judge: Annotated[
         str | None, typer.Option(help="Judge hash, when several judges ruled on the run.")
     ] = None,
@@ -305,12 +316,20 @@ def report(
         _fail("--include-replies only applies to --html")
     gate: GateResult | None = None
     try:
-        chosen = path or newest_run(runs)
-        summary = build_summary(chosen, judge=judge, labels_dir=labels)
+        config = None if config_path is None else load_config(config_path)
+        default_runs = Path("runs") if config is None else config.output_dir
+        chosen = path or newest_run(runs or default_runs)
+        summary = build_summary(
+            chosen,
+            judge=judge,
+            labels_dir=labels,
+            corpus_dir=None if config is None else config.cases.corpus_dir,
+            tasks_dir=None if config is None else config.cases.tasks_dir,
+        )
         # Decided before anything is printed or written, so a misuse leaves no files behind.
         if max_asr is not None:
             gate = evaluate_gate(summary, max_asr)
-    except (CorpusError, GateError, ReportError, ValueError) as error:
+    except (ConfigError, CorpusError, GateError, ReportError, ValueError) as error:
         _fail(str(error))
     print_summary(summary)
     # Everything is rendered before anything is written, so a run with no JUnit form

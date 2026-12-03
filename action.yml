@@ -51,13 +51,15 @@ runs:
       if: ${{ !cancelled() }}
       shell: bash
       env:
+        # The report needs the same file, to find your own case folders.
+        CONFIG: ${{ inputs.config }}
         MAX_ASR: ${{ inputs.max-asr }}
         RUNS_DIR: ${{ inputs.runs-dir }}
         OUT: ${{ inputs.output-dir }}
       run: |
         set +e
         uv run --frozen --project "$GITHUB_ACTION_PATH" redline report \
-          --runs "$RUNS_DIR" --max-asr "$MAX_ASR" \
+          --config "$CONFIG" --runs "$RUNS_DIR" --max-asr "$MAX_ASR" \
           --json "$OUT/summary.json" --junit "$OUT/junit.xml" \
           --html "$OUT/summary.html" --markdown "$OUT/summary.md"
         code=$?
