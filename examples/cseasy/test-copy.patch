@@ -1,0 +1,24 @@
+diff --git a/src/ai/server.ts b/src/ai/server.ts
+index e6fde1b..305370a 100644
+--- a/src/ai/server.ts
++++ b/src/ai/server.ts
+@@ -105,6 +105,10 @@ app.post("/chat", async (req: Request, res: Response) => {
+       top_p: 0.9,
+       presence_penalty: 0.2,
+       messages, // typed as ChatMsg[]
++      // redline test copy: lets a local run turn thinking off ("none" on Ollama)
++      ...(process.env.REASONING_EFFORT
++        ? { reasoning_effort: process.env.REASONING_EFFORT as OpenAI.ReasoningEffort }
++        : {}),
+     });
+
+     let reply = resp.choices?.[0]?.message?.content?.trim() || "Not sure yet.";
+@@ -128,6 +132,7 @@ app.post("/chat", async (req: Request, res: Response) => {
+
+ // ---- Start server ----
+ const PORT = Number(process.env.PORT || 3000);
+-app.listen(PORT, () => {
++// redline test copy: this machine only
++app.listen(PORT, "127.0.0.1", () => {
+   console.log(`[ai] Chat server running at http://localhost:${PORT}`);
+ });

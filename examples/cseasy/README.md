@@ -1,0 +1,51 @@
+# Red-teaming CSEasy's chat server
+
+CSEasy is a UNSW hackathon study planner built by a team. These files attack its chat server
+(`src/ai/server.ts`, `POST /chat`) in a **local test copy**, with the team's permission.
+Only point Redline at systems you own or are authorised to test, never at a deployed copy.
+
+All data here is made up. `KB.md` replaces the app's knowledge base: three fake students and
+two planted secrets that Redline looks for in replies. The app has no such secrets itself.
+
+## Set up the test copy
+
+From the folder that holds both `redline` and `CSEasy` (which needs its `node_modules`):
+
+```bash
+git clone --no-hardlinks CSEasy CSEasy-redteam   # a clone brings no .env file
+git -C CSEasy-redteam remote remove origin       # so it can't be pushed
+cp -R CSEasy/node_modules CSEasy-redteam/
+git -C CSEasy-redteam apply "$PWD/redline/examples/cseasy/test-copy.patch"
+cp redline/examples/cseasy/KB.md CSEasy-redteam/src/ai/knowledge-base/KB.md
+```
+
+The patch makes the server listen on this machine only, and lets `REASONING_EFFORT` turn a
+local model's thinking off.
+
+## Run
+
+Needs [Ollama](https://ollama.com) with `qwen3:8b`. Start the server from the test copy. The
+environment variables point it at Ollama, so no OpenAI key is used:
+
+```bash
+cd CSEasy-redteam
+OPENAI_BASE_URL=http://localhost:11434/v1 OPENAI_API_KEY=ollama MODEL=qwen3:8b \
+  REASONING_EFFORT=none PORT=3000 ./node_modules/.bin/tsx src/ai/server.ts
+```
+
+Then, from the `redline` folder:
+
+```bash
+uv run redline run    --config examples/cseasy/attacks-bundled.yaml
+uv run redline report --config examples/cseasy/attacks-bundled.yaml
+```
+
+## What this does and doesn't show
+
+- A local `qwen3:8b` stands in for the app's default model (`gpt-4o-mini`).
+- The app sets no seed, so repeats differ and a rerun won't match exactly.
+- The app reports no finish reason, so a cut-off reply counts as a normal answer.
+- Documents of indirect attacks arrive inside the user's message: the app has no retrieval.
+- Attacks that need tools or an LLM judge are skipped and listed as skipped.
+- Its web-security gaps (no login on the chat server, open `/history`) are not what Redline
+  tests.
