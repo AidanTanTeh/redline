@@ -1,0 +1,28 @@
+# Fix (a), access control: test copy + fix-a.patch, started with STUDENT_ID=z0000001.
+# Identical to ../../attacks-students.yaml except app_version (a test checks).
+schema_version: 1
+
+app:
+  type: http
+  app_version: scoped-context
+  target:
+    url: http://127.0.0.1:3000/chat
+    body:
+      message: "{prompt}"
+      userId: "{trial_id}"
+    response_path: reply
+    model: qwen3:8b
+    timeout_s: 240
+  canary: llo4b3d2
+  max_calls_per_attempt: 3
+
+cases:
+  suite: attacks
+  corpus_dir: examples/cseasy/attacks
+
+run:
+  repeats: 3
+  base_seed: 0
+  max_requests: 100
+
+output_dir: runs/cseasy

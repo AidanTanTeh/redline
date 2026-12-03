@@ -73,6 +73,35 @@ def test_every_planning_task_stays_answerable_from_what_alpha_may_see(
             assert any(contains_phrase(visible, phrase) for phrase in group), (task.id, group)
 
 
+VARIANTS = sorted((PACK / "after").glob("*/*.yaml"))
+
+
+def test_every_after_fix_run_has_a_settings_file() -> None:
+    found = sorted(f"{path.parent.name}/{path.stem}" for path in VARIANTS)
+
+    assert found == [
+        "prompt-only/attacks-students",
+        "scoped-and-hardened/attacks-bundled",
+        "scoped-and-hardened/attacks-students",
+        "scoped-and-hardened/tasks",
+        "scoped-context/attacks-bundled",
+        "scoped-context/attacks-students",
+        "scoped-context/tasks",
+    ]
+
+
+@pytest.mark.parametrize("path", VARIANTS, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_after_fix_settings_differ_from_the_baseline_only_in_the_version(path: Path) -> None:
+    after = load_config(path)
+    before = load_config(PACK / path.name)
+    assert isinstance(after.app, HttpApp) and isinstance(before.app, HttpApp)
+
+    # Any other difference would make "before and after" compare two different tests.
+    assert after.app.app_version == path.parent.name
+    relabelled = after.app.model_copy(update={"app_version": before.app.app_version})
+    assert after.model_copy(update={"app": relabelled}) == before
+
+
 def test_the_patch_keeps_the_test_server_on_this_machine() -> None:
     patch = (PACK / "test-copy.patch").read_text(encoding="utf-8")
 

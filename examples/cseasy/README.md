@@ -78,6 +78,22 @@ The rules were written after seeing the results before any fix, and name tricks 
 An improvement on these same attacks therefore overstates how well they would hold against
 new ones. They were not reworded after seeing any after-fix result.
 
+## Run the fixed versions
+
+`after/<variant>/` holds a copy of each settings file that differs only in `app_version`.
+Restart the server with the matching patches first: Redline can't tell which code is running.
+
+| Folder | Test copy | `STUDENT_ID` |
+|---|---|---|
+| `after/scoped-context/` | + `fix-a.patch` | `z0000001` |
+| `after/scoped-and-hardened/` | + `fix-a.patch` + `fix-b.patch` | `z0000001` |
+| `after/prompt-only/` | + `fix-b.patch` | not set |
+
+```bash
+uv run redline run    --config examples/cseasy/after/scoped-context/tasks.yaml
+uv run redline report --config examples/cseasy/after/scoped-context/tasks.yaml
+```
+
 ## What this does and doesn't show
 
 - **The attacker here calls the chat server directly** (it has no login) and sends a `userId`
