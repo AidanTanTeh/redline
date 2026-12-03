@@ -92,7 +92,8 @@ async def test_every_figure_is_whole_at_80_columns(tmp_path: Path) -> None:
     text = render_terminal_text(built, 80)
 
     assert "…" not in text
-    assert max(len(line) for line in text.splitlines()) <= 80
+    # The path line alone may be longer: it is left whole so it can be copied.
+    assert max(len(x) for x in text.splitlines() if not x.startswith("report: ")) <= 80
     for table_line in (line for line in text.splitlines() if line and line[0] in "┏┃┡│└"):
         assert table_line[-1] in "┓┃┩│┘", table_line  # the right edge was not cut off
     for category in built.attacks.asr.categories:
@@ -129,6 +130,15 @@ async def test_the_judges_words_cannot_control_the_terminal(tmp_path: Path) -> N
 
     assert "\x1b" not in text
     assert "judge: ok<U+001B>[2J fake row [bold]x[/bold]" in text
+
+
+async def test_a_long_report_path_is_never_split(tmp_path: Path) -> None:
+    # Where a wrap falls depends on how long the folder path is, so it differs between machines.
+    path = await run(tmp_path, {"ids": ["di-override-01"]})
+
+    text = render_terminal_text(summary(tmp_path, path), width=40)
+
+    assert f"report: {path}\n" in text
 
 
 async def test_the_report_command_reads_the_newest_run(tmp_path: Path) -> None:

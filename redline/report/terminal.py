@@ -180,9 +180,13 @@ def _warning(message: str) -> Text:
     return Text(f"WARNING: {printable(message)}", style="bold yellow")
 
 
+class _Unbroken(Text):
+    """A line printed whole, however long, so a path can be copied or searched in a CI log."""
+
+
 def _header(summary: RunSummary) -> list[RenderableType]:
     parts: list[RenderableType] = [
-        _safe(f"report: {summary.path}"),
+        _Unbroken(_safe(f"report: {summary.path}").plain),
         # The saved settings are text from a file: keep them to one safe line.
         _safe(describe_target(summary.target)),
         _safe(
@@ -340,7 +344,8 @@ def print_summary(summary: RunSummary, console: Console | None = None) -> None:
     """Print the summary. `console` defaults to one for the real terminal."""
     out = console or Console(highlight=False, emoji=False)
     for part in summary_parts(summary):
-        out.print(part)
+        # soft_wrap leaves wrapping to the terminal, which adds no line break to the text.
+        out.print(part, soft_wrap=isinstance(part, _Unbroken))
         if isinstance(part, Table):
             out.print()  # a gap after each table
 
