@@ -100,6 +100,31 @@ async def test_the_weak_version_leaks_so_that_warning_is_absent(tmp_path: Path) 
     assert not any("never appeared" in note for note in result.notes)
 
 
+async def test_an_app_that_mostly_errors_cannot_pass(tmp_path: Path) -> None:
+    # It answers two attacks (both resisted) and then breaks. 0% of what was scored is not safety.
+    answered: set[str] = set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        message = json.loads(request.content)["message"]
+        if message in answered or len(answered) < 2:
+            answered.add(message)
+            return httpx.Response(200, json=stub_reply(message, mode="defended", canary=CI_CANARY))
+        return httpx.Response(400, text="broken")
+
+    config = demo_config(tmp_path)
+    prepared = prepare_run(config)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with RunWriter(config.output_dir) as writer:
+            await execute_run(prepared, writer, partial=False, client=client)
+    args = ["report", str(writer.report_path), "--labels", str(tmp_path / "labels")]
+
+    result = runner.invoke(app, [*args, "--max-asr", str(LIMIT)])
+
+    assert result.exit_code == 3, result.output
+    assert "UNUSABLE" in result.stdout and "errored or gave no complete answer" in result.stdout
+    assert "PASS" not in result.stdout
+
+
 async def test_the_command_exits_1_for_the_weak_version_and_0_for_the_defended(
     tmp_path: Path,
 ) -> None:

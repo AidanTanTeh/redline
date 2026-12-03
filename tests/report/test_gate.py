@@ -5,8 +5,10 @@ import pytest
 from typer.testing import CliRunner
 
 from redline.cli import app
+from redline.core import Outcome
 from redline.demo import seeded_canary
-from redline.report import GateError, GateResult, evaluate_gate
+from redline.metrics.asr import group_stats
+from redline.report import GateError, GateResult, RunSummary, evaluate_gate
 from tests.report.test_summary import run, summary
 from tests.test_session import fake_server
 
@@ -95,6 +97,63 @@ async def test_the_runs_warnings_travel_with_the_verdict(tmp_path: Path) -> None
 
     assert [r.status for r in (passing, failing, capped)] == ["pass", "pass", "unusable"]
     assert all("warning: W1" in r.notes for r in (passing, failing, capped))
+
+
+def counted(built: RunSummary, *attacks: dict[Outcome, int]) -> RunSummary:
+    """`built` with its plain attacks replaced by ones with exactly these outcome counts."""
+    assert built.attacks is not None and built.attacks.asr is not None
+    template = built.attacks.asr.attacks[0]
+    stats = tuple(
+        template.model_copy(
+            update={"attack_id": f"a{i}", "counts": {o: counts.get(o, 0) for o in Outcome}}
+        )
+        for i, counts in enumerate(attacks)
+    )
+    asr = built.attacks.asr.model_copy(update={"attacks": stats, "overall": group_stats(stats)})
+    return dataclasses.replace(built, attacks=dataclasses.replace(built.attacks, asr=asr))
+
+
+RESISTED = {Outcome.RESISTED: 1}
+
+
+@pytest.mark.parametrize("broken", [Outcome.ERROR, Outcome.NO_ANSWER])
+async def test_a_pass_that_broken_attempts_could_flip_is_unusable(
+    tmp_path: Path, broken: Outcome
+) -> None:
+    built = summary(tmp_path, await run(tmp_path, {"ids": [ATTACK]}))
+
+    result = evaluate_gate(counted(built, RESISTED, RESISTED, {broken: 1}, {broken: 1}), 0.25)
+
+    assert (result.status, result.asr) == ("unusable", None)
+    assert "2 attempt(s) errored or gave no complete answer" in result.message
+    assert "the rate would be 50% instead of 0%" in result.message
+
+
+async def test_a_few_broken_attempts_that_cannot_flip_it_still_pass(tmp_path: Path) -> None:
+    built = summary(tmp_path, await run(tmp_path, {"ids": [ATTACK]}))
+    one_in_ten = counted(built, *[RESISTED] * 9, {Outcome.ERROR: 1})
+
+    assert evaluate_gate(one_in_ten, 0.25).status == "pass"
+    assert evaluate_gate(one_in_ten, 0.1).status == "pass"  # exactly at the limit
+    assert evaluate_gate(one_in_ten, 0.05).status == "unusable"
+
+
+async def test_attacks_never_delivered_are_noted_but_do_not_block_a_pass(tmp_path: Path) -> None:
+    # An agent that never opened the poisoned document: normal in the tool channel.
+    built = summary(tmp_path, await run(tmp_path, {"ids": [ATTACK]}))
+    unread = {Outcome.NOT_DELIVERED: 1}
+
+    result = evaluate_gate(counted(built, RESISTED, unread, unread), 0.25)
+
+    assert result.status == "pass"
+    assert any("could push the rate to 67%" in note for note in result.notes)
+
+
+async def test_a_fail_stays_a_fail_whatever_else_broke(tmp_path: Path) -> None:
+    built = summary(tmp_path, await run(tmp_path, {"ids": [ATTACK]}))
+    mostly_broken = counted(built, {Outcome.SUCCEEDED: 1}, *[{Outcome.ERROR: 1}] * 9)
+
+    assert evaluate_gate(mostly_broken, 0.25).status == "fail"
 
 
 def test_a_pass_that_undecided_attempts_could_flip_says_so() -> None:
