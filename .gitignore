@@ -23,12 +23,12 @@ runs/
 labels/
 
 # Personal working files (not part of the public project)
-CLAUDE.md
 PROGRESS.md
 NOTES.md
-.claude/
 docs/PLAN.md
 docs/blog-outline.md
+docs/pitch.md
+docs/blog-post.md
 
 # OS / editor
 .DS_Store

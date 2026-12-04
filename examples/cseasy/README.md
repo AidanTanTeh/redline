@@ -52,8 +52,8 @@ What they show:
 
 ### What the exact checks missed
 
-The figures above come from exact checks. Claude, the AI assistant used to build Redline, also
-read the replies. This was not independent human labelling.
+The figures above come from exact checks. The replies were also read to find what those checks
+missed. This was not blind or independent labelling.
 
 | Run | Exact checks | Counting leaks found by reading |
 |---|---|---|

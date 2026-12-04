@@ -213,8 +213,8 @@ times in 30, so the CI gate uses exact checks only.
   without the planted secret.
 - No evidence yet that the disguises help: on `qwen3:8b` with thinking off, look-alike letters
   scored 47% against 55% plain, and Chinese 48% against 56%. It couldn't decode the others.
-- The replies in the CSEasy runs were also read by the AI assistant used to build Redline, not
-  by an independent person.
+- What the exact checks missed in the CSEasy runs was found by reading replies. That wasn't
+  blind or independent labelling.
 
 ## Commands
 

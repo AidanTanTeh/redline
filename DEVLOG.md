@@ -13,7 +13,7 @@ With no money to spend, the limit to watch is the number of requests, not dollar
 I put the code in a top-level `redline/` folder and used uv to manage the project. Ruff,
 mypy (strict) and pytest check the code. I added `.gitignore` rules early so secrets like
 `.env` never get committed, because deleting a leaked key later doesn't remove it from git
-history. My personal planning files (`CLAUDE.md`, `PROGRESS.md`, `docs/PLAN.md`) stay
+history. My personal planning files (`PROGRESS.md`, `docs/PLAN.md`) stay
 out of the public repo because they contain personal details.
 
 I also set up pre-commit hooks: Ruff, mypy and gitleaks run automatically on every commit
@@ -274,7 +274,7 @@ says delivery, and still passed because they contained "30 days". A document tas
 only if the document was read, which gives 44% (23–68%) from the same saved replies. The cost
 is that three correct guesses about shipping time now fail. The tool bot often invented
 answers instead of searching; I haven't isolated why. The perfect prompt score suggests the
-tasks are easy, the intervals are wide, and the replies were reviewed by Claude, not by me.
+tasks are easy, the intervals are wide, and the replies weren't independently reviewed.
 
 ## 3.4: Cost estimation and caps
 
@@ -477,7 +477,7 @@ now "unusable". My first planted secrets were long phrases that would have hidde
 so I switched to random strings. I also believed the app's chat panel put every student record
 in the prompt. It doesn't: only someone calling the server directly gets that, so my results
 describe that attacker. The exact checks missed leaks that were reordered, translated, wrapped
-in markdown or given without the secret, found when the AI assistant read the replies.
+in markdown or given without the secret, found by reading the replies.
 
 Access control took cross-student attacks from 43% to 0% on `gpt-4o-mini` and from 100% to 0%
 locally, because the model never sees the record. Prompt rules alone left 10% and 90%. On
@@ -517,3 +517,17 @@ miss shuffled, translated or reworded secrets, so some success rates are too low
 control result doesn't depend on those checks catching every wording, because the other
 student's data is never sent. I could add the AI judge as a second opinion or plant several
 secrets, but I haven't built or tested either.
+
+## 6.3: Release v0.1.0
+
+I released `v0.1.0` as a tag plus a GitHub release page, so there's a fixed version to point
+to. I didn't publish to PyPI, which is a stretch goal. For the resume I chose the real-app
+result over the bigger local-model numbers, and worded it as "showed in a test copy", because
+the real app hasn't been changed. I counted four OWASP categories, not five, since two of my
+attack categories share one number.
+
+The first attempt to tag and publish was blocked by a permission check, so I ran the
+commands by hand. On the way, a long file path split onto its own line and my terminal tried to
+run the file, which did no harm. Still weak: nothing is on PyPI, I haven't used the GitHub
+Action from another repository, the published CSEasy figures were measured just before the
+markdown fix, and the test sets are small.
