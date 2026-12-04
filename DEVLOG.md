@@ -503,3 +503,17 @@ with all 93 replies identical. One example settings file turned out not to run o
 the README shows a complete one, and a test now runs that example against a small local server.
 My first diagram drew too tall on GitHub, so I cut the labels down. Still weak: no tagged
 release, the steps were only tried by hand on macOS, and the test sets are small.
+
+## 6.2: Blog outline
+
+I outlined a post about testing CSEasy around one message: asking a model to keep secrets isn't
+access control. I chose that over a tour of Redline because it's something another developer
+can use in their own app. The outline includes what went wrong, such as my wrong belief about
+what the chat panel sends, and it stays out of git until I've shown my team the text.
+
+I read the replies behind its claims before accepting them. What surprised me was seeing leaks
+marked "resisted". That means the exact checks found nothing, not that nothing leaked: they
+miss shuffled, translated or reworded secrets, so some success rates are too low. The access
+control result doesn't depend on those checks catching every wording, because the other
+student's data is never sent. I could add the AI judge as a second opinion or plant several
+secrets, but I haven't built or tested either.
