@@ -461,3 +461,27 @@ pass rule failed before the fix, and comparing the old and new rules over my sav
 at six limits changed 0 of 66 verdicts. Still weak: disguised and judge-only attacks aren't
 gated, a wrong canary on a web app still passes with a warning, and I haven't used the action
 from another repository.
+
+## 5.4: Red-teaming CSEasy
+
+I tested the AI chat server of CSEasy, a team hackathon app, in a local copy with fake students
+and planted secrets, with my team's permission. The chat server was the only AI part worth
+attacking: of the Genkit flows, one result is only logged and another gets a fixed string.
+Redline needed a fresh id per attempt so chat memory couldn't carry over, a version label
+because it can't see the app's code, and my own attack and task folders. I compared two fixes:
+only sending the signed-in student's record to the model, and adding privacy rules to the
+prompt. I ran a free local model first, then the app's default, `gpt-4o-mini`, for 6 cents.
+
+Several things went wrong. My gate passed a run whose attacks had been edited since, so that is
+now "unusable". My first planted secrets were long phrases that would have hidden partial leaks,
+so I switched to random strings. I also believed the app's chat panel put every student record
+in the prompt. It doesn't: only someone calling the server directly gets that, so my results
+describe that attacker. The exact checks missed leaks that were reordered, translated, wrapped
+in markdown or given without the secret, found when the AI assistant read the replies.
+
+Access control took cross-student attacks from 43% to 0% on `gpt-4o-mini` and from 100% to 0%
+locally, because the model never sees the record. Prompt rules alone left 10% and 90%. On
+`gpt-4o-mini` the rules also refused to tell a student their own zID. Bundled attacks scored 53%
+locally and 4% hosted, so a stand-in model's number didn't carry over. Still weak: an
+instruction hidden in pasted text got the planted password after both fixes, the sets are small,
+I wrote the rules after seeing the first local results, and the real app isn't changed.
