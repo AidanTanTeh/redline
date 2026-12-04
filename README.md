@@ -25,7 +25,7 @@ fail a CI build when the ASR is over a limit you set.
 - **Scoring:** exact checks, plus an optional LLM judge for what they can't decide.
 - **Reports:** terminal, JSON, HTML, JUnit and markdown, and a GitHub Action.
 
-> **Status:** early. No release is tagged yet and it isn't on PyPI, so run it from a clone.
+> **Status:** early (v0.1.0). It isn't on PyPI, so run it from a clone.
 > Exact checks miss leaks that are reordered, translated or given in other words.
 
 ## Responsible use
