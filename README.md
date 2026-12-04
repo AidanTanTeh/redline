@@ -12,6 +12,8 @@ fail a CI build when the ASR is over a limit you set.
 > that to 0%, since it never sees anyone else's.
 > [Method, all results and limits](examples/cseasy/README.md).
 
+![Redline's HTML report for that run before any fix: 43% attack success rate over 10 attacks, 95% interval 19% to 71%, broken down by category](docs/images/cseasy-report.png)
+
 - **36 attacks** in five categories, mapped to the OWASP Top 10 for LLM Applications (2026):
   direct and indirect prompt injection (LLM01), sensitive information disclosure (LLM02),
   excessive agency (LLM03) and system prompt leakage (LLM08). The excessive agency attacks
