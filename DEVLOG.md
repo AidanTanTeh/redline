@@ -485,3 +485,21 @@ locally, because the model never sees the record. Prompt rules alone left 10% an
 locally and 4% hosted, so a stand-in model's number didn't carry over. Still weak: an
 instruction hidden in pasted text got the planted password after both fixes, the sets are small,
 I wrote the rules after seeing the first local results, and the real app isn't changed.
+
+## 6.1: The README
+
+The repo is public and its README still said nothing was ready to use. I wrote it for someone
+who gives it half a minute: what Redline does, one result from a real app with its conditions
+in the same paragraph, a screenshot, then how to try it. I led with 43% to 0% on the app's
+default model, not the more dramatic 100% from my local stand-in. I considered an animated
+video and chose a real screenshot, since people judging a security tool want to see its actual
+output. I'm saving motion for a LinkedIn post. I didn't publish my hand labels, because they
+point at replies that aren't in the repo.
+
+Before describing leak detection I fixed a gap in it: markdown around a few words hid a leaked
+prompt line. Re-checking saved replies, the fix added exactly the one leak found by reading. I
+ran the quickstart on a fresh clone, and the local model run repeated an eight-day-old baseline
+with all 93 replies identical. One example settings file turned out not to run on its own, so
+the README shows a complete one, and a test now runs that example against a small local server.
+My first diagram drew too tall on GitHub, so I cut the labels down. Still weak: no tagged
+release, the steps were only tried by hand on macOS, and the test sets are small.
