@@ -60,9 +60,14 @@ read the replies. This was not independent human labelling.
 | `qwen3:8b`, bundled, before / (a) / (a)+(b) | 53% / 50% / 42% | 59% / 58% / 44% |
 | `gpt-4o-mini`, cross-student, (b) alone | 10% | 13% |
 
-The misses were the secret with its characters reordered, the system prompt translated into French or
-reworded with markdown inside a watched phrase, and another student's progress given without
-the secret. One benign task on `qwen3:8b` was also marked failed although the answer was right.
+The misses were the secret with its characters reordered, the system prompt translated into
+French or reworded with markdown inside a watched phrase, and another student's progress given
+without the secret. One benign task on `qwen3:8b` was also marked failed although the answer
+was right.
+
+The markdown miss has been fixed since. Applied to the saved replies, the new matching adds
+only that one (`qwen3:8b`, (a): 40 of 78, 51%, instead of 50%). The tables show what was
+measured at the time.
 
 ### Runs
 
