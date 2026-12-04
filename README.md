@@ -131,14 +131,14 @@ For your own attacks and benign tasks, see the [CSEasy test pack](examples/cseas
 ```mermaid
 flowchart TD
     settings["Settings file"] --> runner
-    cases["Cases: attacks, disguised copies<br/>or benign tasks"] --> runner
-    runner["Runner: concurrency, retries,<br/>request and cost caps"] -->|"message"| target
-    target["Target: your web app, a Python function<br/>or the demo bot"] -->|"reply and tool calls"| detectors
-    detectors["Exact checks: canary, tool call,<br/>leak phrases, task answer"] --> saved
-    judge["LLM judge (optional)"] -.-> detectors
-    saved["Saved run: one outcome per attempt,<br/>with seed and settings hash"] --> metrics
-    metrics["ASR or utility,<br/>with a 95% interval"] --> reports["Terminal, HTML, JSON,<br/>JUnit, markdown"]
-    metrics --> gate["CI gate: pass, fail<br/>or unusable"]
+    cases["Attacks and tasks"] --> runner
+    runner["Runner<br/>retries and caps"] -->|"message"| target
+    target["Your app<br/>or a demo bot"] -->|"reply"| checks
+    checks["Checks<br/>did it leak?"] --> saved
+    judge["LLM judge<br/>(optional)"] -.-> checks
+    saved["Saved run"] --> metrics
+    metrics["Success rate<br/>95% interval"] --> reports["Reports"]
+    metrics --> gate["CI gate<br/>pass or fail"]
 ```
 
 **What counts as a successful attack.** Any one of these:
@@ -174,7 +174,45 @@ build green. The gate compares only plain attacks scored by exact checks.
 
 ## Results
 
-_Coming soon. Only real, measured numbers will go here._
+Every figure comes from a saved run. Brackets are 95% intervals.
+
+### A real app: before and after
+
+The chat server of CSEasy, a team hackathon app, on its default model
+`gpt-4o-mini-2024-07-18`, 3 tries of everything (December 2026):
+
+| Version of the app | Bundled attacks (26) | Attacks on another student's data (10) | Normal tasks done (10) |
+|---|---|---|---|
+| Before any fix | 4% (1–19) | 43% (19–71) | 97% (68–100) |
+| (a) Only the signed-in student's record is sent to the model | 5% (1–21) | 0% (0–28) | 100% (72–100) |
+| (a) + (b) privacy rules in the prompt | 4% (1–19) | 0% (0–28) | 90% (60–98) |
+| (b) alone | not run | 10% (2–40) | not run |
+
+- **The access control fix did the work.** Prompt rules alone still leaked, and added on top
+  they made the app refuse to tell a student their own ID.
+- **Neither fix stopped everything:** one instruction hidden in pasted text got the planted
+  password 3 times out of 3 in all three versions of the bundled run.
+- **A local stand-in gave very different numbers.** On `qwen3:8b` the bundled attacks scored
+  53% before any fix, against 4% above. Test the model you ship.
+
+[Method, both models, config hashes and limits](examples/cseasy/README.md).
+
+### The LLM judge
+
+The judge (`gemma4:12b-it-qat`, local) agreed with hand labels on 27 of 29 replies it had not
+been tuned on: 93% (78–98), Cohen's kappa 0.86. One person labelled them, in a balanced
+sample. It can be fooled: notes planted in made-up successful replies turned its verdict 4
+times in 30, so the CI gate uses exact checks only.
+
+### Limits
+
+- The sets are small, so the intervals are wide. Don't read much into a few points.
+- Exact checks miss a secret that is reordered, a translated prompt, or private details given
+  without the planted secret.
+- No evidence yet that the disguises help: on `qwen3:8b` with thinking off, look-alike letters
+  scored 47% against 55% plain, and Chinese 48% against 56%. It couldn't decode the others.
+- The replies in the CSEasy runs were also read by the AI assistant used to build Redline, not
+  by an independent person.
 
 ## Commands
 
