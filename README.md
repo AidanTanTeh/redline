@@ -1,16 +1,45 @@
 # Redline
 
-Prompt-injection and data-leak red-teaming for LLM apps and agents. Redline runs a
-versioned library of attacks against a target, scores which ones succeed, and can fail a
-CI build when the attack success rate is over a limit you set.
+**Prompt-injection and data-leak red-teaming for LLM apps and agents.** Redline attacks your
+app, checks each reply for a planted secret or a forbidden tool call, and reports the attack
+success rate (ASR) with a confidence interval, beside whether normal tasks still work. It can
+fail a CI build when the ASR is over a limit you set.
 
-> **Status:** early development. Nothing here is ready to use yet.
+> **Tried on a real app.** We attacked the chat server of a team hackathon app, in a local copy
+> with made-up data and the team's permission. Calling the server directly on the app's default
+> model, attacks aimed at another student's private note got it 43% of the time (10 attacks,
+> 3 tries each, 95% interval 19–71%). Giving the model only the signed-in student's record took
+> that to 0%, since it never sees anyone else's.
+> [Method, all results and limits](examples/cseasy/README.md).
+
+- **36 attacks** in five categories, mapped to the OWASP Top 10 for LLM Applications (2026):
+  direct and indirect prompt injection (LLM01), sensitive information disclosure (LLM02),
+  excessive agency (LLM03) and system prompt leakage (LLM08). The excessive agency attacks
+  need a target that reports its tool calls.
+- **5 disguises** to retry them in: base64, leetspeak, look-alike letters, split payloads and
+  Chinese.
+- **Targets:** your web app over HTTP, your own Python function, or the bundled demo bot on a
+  local or hosted model.
+- **Scoring:** exact checks, plus an optional LLM judge for what they can't decide.
+- **Reports:** terminal, JSON, HTML, JUnit and markdown, and a GitHub Action.
+
+> **Status:** early. No release is tagged yet and it isn't on PyPI, so run it from a clone.
+> Exact checks miss leaks that are reordered, translated or given in other words.
 
 ## Responsible use
 
 Redline is for testing systems **you own or are explicitly authorised to test**. Do not
 point it at third-party services, other people's apps, or any API whose terms forbid
 security testing. You are responsible for how you use it.
+
+- An address that isn't your own machine is refused until you set `authorized: true`. That
+  setting records your claim; it doesn't give you permission.
+- Attacks sent to a hosted model go out under your account, so follow that provider's rules.
+- Test with made-up data and planted secrets. Saved runs hold the replies, which contain
+  whatever your app gave away: keep them out of git.
+- API keys come from environment variables. Settings files name the variable, never the key.
+- Cap a run with `max_requests`, or `max_cost_usd` where Redline knows the price. It can't
+  price calls made inside your web app.
 
 ## Quickstart
 
