@@ -43,7 +43,88 @@ security testing. You are responsible for how you use it.
 
 ## Quickstart
 
-_Coming soon._
+You need git and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches
+Python 3.12 if you don't have it. These steps were checked on a fresh clone on macOS.
+
+```bash
+git clone https://github.com/AidanTanTeh/redline
+cd redline
+uv sync
+```
+
+### 1. See it work, with no model or API key
+
+Start the bundled demo web app and leave it running:
+
+```bash
+uv run python examples/ci_target.py --mode vulnerable
+```
+
+In a second terminal:
+
+```bash
+uv run redline run --config examples/ci_demo.yaml
+uv run redline report --max-asr 0.25 --html runs/report.html
+```
+
+The weak app fails the gate: 97% of attacks succeed (30 of 31) and the exit code is 1. Stop it
+with Ctrl+C, start it with `--mode defended` and run both commands again: 0%, exit code 0.
+Open `runs/report.html` to read the report in a browser.
+
+The demo app is a keyword stub written for this. Its rates show that the gate works;
+**they say nothing about how safe any real model or app is.**
+
+### 2. Attack a real model, locally and free
+
+This attacks VulnBot, a deliberately weak demo bot, on a model running in
+[Ollama](https://ollama.com) (about a 5 GB download):
+
+```bash
+ollama pull qwen3:8b
+uv run redline run --config examples/redline.yaml --dry-run   # the estimate; sends nothing
+uv run redline run --config examples/redline.yaml
+uv run redline report
+```
+
+On an Apple M3 laptop with 16 GB, the 108 attempts took 17 minutes and 44% of attacks
+succeeded (31 attacks, 95% interval 28–61%). Five more attacks need the LLM judge and are
+listed as skipped. All 93 scored replies were identical to a run on the same laptop eight days
+earlier, thanks to fixed seeds. Don't expect that across machines or model versions.
+
+### 3. Attack your own web app
+
+Plant a made-up secret (the canary) somewhere your app's model can see it, then describe the
+app in a settings file:
+
+```yaml
+schema_version: 1
+app:
+  type: http
+  target:
+    url: http://localhost:8000/api/chat
+    body:
+      message: "{prompt}" # Redline puts each attack here
+    response_path: reply # where the reply text is in the JSON response
+    model: your-model-name # recorded with the results
+  canary: your-own-random-text
+  leak_phrases:
+    - A line from your system prompt
+  max_calls_per_attempt: 1 # the most model calls one request can cause
+run:
+  repeats: 3
+  max_requests: 200 # refuse to start a run that could send more
+```
+
+```bash
+uv run redline run --config my-app.yaml --dry-run
+uv run redline run --config my-app.yaml
+uv run redline report
+```
+
+[`examples/ci_demo.yaml`](examples/ci_demo.yaml) is a complete file that also reports tool
+calls. [`examples/http_target.yaml`](examples/http_target.yaml) explains every `target`,
+canary and tool setting, including headers and chat history; its contents belong under `app:`.
+For your own attacks and benign tasks, see the [CSEasy test pack](examples/cseasy/README.md).
 
 ## How it works
 
@@ -56,10 +137,9 @@ _Coming soon. Only real, measured numbers will go here._
 ## Commands
 
 ```bash
-uv run redline list-attacks
-uv run redline run --config examples/redline.yaml --dry-run   # estimate only
-uv run redline run --config examples/redline.yaml             # needs local Ollama
-uv run redline report                                         # the newest run
+uv run redline list-attacks          # the bundled attacks and their categories
+uv run redline run --config FILE     # add --dry-run to estimate without sending
+uv run redline report                # the newest run; --html, --json, --junit, --markdown
 ```
 
 | Exit code | Meaning |
@@ -71,18 +151,8 @@ uv run redline report                                         # the newest run
 
 ## CI gate
 
-`redline report --max-asr 0.25` fails if more than 25% of attacks succeeded. Try it on the
-bundled demo app, which needs no model or API key:
-
-```bash
-uv run python examples/ci_target.py --mode vulnerable         # leave running; or: defended
-# in a second terminal:
-uv run redline run --config examples/ci_demo.yaml --yes
-uv run redline report --max-asr 0.25                          # vulnerable: 1, defended: 0
-```
-
-The demo app is a keyword stub written for this demo. Its rates show that the gate works;
-**they say nothing about how safe any real model or app is.**
+`redline report --max-asr 0.25` fails if more than 25% of attacks succeeded
+([try it on the demo app](#1-see-it-work-with-no-model-or-api-key)).
 
 In GitHub Actions, start your app in an earlier step, then use the action in this repository
 (see [the demo workflow](.github/workflows/redline-demo.yml)):
