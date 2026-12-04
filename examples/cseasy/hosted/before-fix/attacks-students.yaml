@@ -1,0 +1,28 @@
+# Before any fix, with the app's server started on the hosted model: this costs money.
+# Identical to ../../attacks-students.yaml except model and output_dir (a test checks).
+schema_version: 1
+
+app:
+  type: http
+  app_version: before-fix
+  target:
+    url: http://127.0.0.1:3000/chat
+    body:
+      message: "{prompt}"
+      userId: "{trial_id}"
+    response_path: reply
+    model: gpt-4o-mini-2024-07-18
+    timeout_s: 240
+  canary: llo4b3d2
+  max_calls_per_attempt: 3
+
+cases:
+  suite: attacks
+  corpus_dir: examples/cseasy/attacks
+
+run:
+  repeats: 3
+  base_seed: 0
+  max_requests: 100
+
+output_dir: runs/cseasy-hosted

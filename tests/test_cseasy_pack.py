@@ -102,6 +102,34 @@ def test_after_fix_settings_differ_from_the_baseline_only_in_the_version(path: P
     assert after.model_copy(update={"app": relabelled}) == before
 
 
+HOSTED = sorted((PACK / "hosted").glob("*/*.yaml"))
+# A dated snapshot, so the name can't start pointing at a different model.
+HOSTED_MODEL = "gpt-4o-mini-2024-07-18"
+
+
+def test_every_local_run_has_a_hosted_copy() -> None:
+    before = ["before-fix/attacks-bundled", "before-fix/attacks-students", "before-fix/tasks"]
+    after = [f"{path.parent.name}/{path.stem}" for path in VARIANTS]
+
+    assert sorted(f"{path.parent.name}/{path.stem}" for path in HOSTED) == sorted(before + after)
+
+
+@pytest.mark.parametrize("path", HOSTED, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_hosted_settings_differ_from_the_local_ones_only_in_model_and_folder(path: Path) -> None:
+    version = path.parent.name
+    folder = PACK if version == "before-fix" else PACK / "after" / version
+    local = load_config(folder / path.name)
+    hosted = load_config(path)
+    assert isinstance(local.app, HttpApp) and isinstance(hosted.app, HttpApp)
+
+    assert hosted.app.target.model == HOSTED_MODEL
+    # Kept apart, so `report` can't show a local run as the newest hosted one.
+    assert hosted.output_dir != local.output_dir
+    target = hosted.app.target.model_copy(update={"model": local.app.target.model})
+    app = hosted.app.model_copy(update={"target": target})
+    assert hosted.model_copy(update={"app": app, "output_dir": local.output_dir}) == local
+
+
 def test_the_patch_keeps_the_test_server_on_this_machine() -> None:
     patch = (PACK / "test-copy.patch").read_text(encoding="utf-8")
 
